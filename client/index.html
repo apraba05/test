@@ -4,8 +4,21 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <script defer src="lab3.js"></script>
-    <title>SE 3316 - Lab 3</title>
+    <title>SE 3316 - Lab 3 Assignment Sign-Up Manager</title>
+    <link rel="stylesheet" href="lab3.css">
   </head>
   <body>
+    <h1>Course Management</h1>
+    <form id="courseForm">
+      <input type="number" id="termCode" placeholder="Term Code" required />
+      <input type="text" id="courseName" placeholder="Course Name" required />
+      <input type="number" id="section" placeholder="Section"/>
+      <button type="submit">Create Course</button>
+    </form>
+
+    <h2>Courses</h2>
+    <ul id="courseList"></ul>
+
+    <script src="script.js"></script>
   </body>
 </html>
