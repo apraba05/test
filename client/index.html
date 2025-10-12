@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="lab3.css">
   </head>
   <body>
+    <section id="course-section"></section>
     <h1>Course Management</h1>
     <form id="courseForm">
       <input type="number" id="termCode" placeholder="Term Code" required />
@@ -15,9 +16,19 @@
       <input type="number" id="section" placeholder="Section"/>
       <button type="submit">Create Course</button>
     </form>
-
-    <h2>Courses</h2>
     <ul id="courseList"></ul>
+
+    <section id="student-section">
+      <h2>Student Management</h2>
+      <form id="studentForm">
+        <input type="text" id="firstName" placeholder="First Name" required />
+        <input type="text" id="lastName" placeholder="Last Name" required />
+        <input type="email" id="email" placeholder="Email" required />
+        <input type="number" id="studentID" placeholder="UWO Student ID" required>
+        <input type="number" id="section" placeholder="Section"/>
+        <button type="submit">Create Student</button>
+      </form>
+    </section>
 
     <script src="script.js"></script>
   </body>
