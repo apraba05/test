@@ -20,7 +20,7 @@ async function ensureFiles() {
         'grades.json': []
     };
 
-    for(const [fname, init] of Object.entries(defaults)){
+    for(const [fname, init] of Object.entries(defaultInfo)){
         try { await fs.access(file(fname));}
         catch { await fs.writeFile(file(fname), JSON.stringify(init, null, 2)); }
     }
@@ -28,7 +28,7 @@ async function ensureFiles() {
 
 const read = async (fname) => JSON.parse(await fs.readFile(file(fname)));
 const write = async (fname,data) => fs.writeFile(file(fname), JSON.stringify(data, null, 2));
-const nextId = (arr,key) => (arr.length ? Math.max(...arr.map(...arr.map(o => Number(o[key])) || 0)) + 1 : 1);
+const nextId = (arr,key) => (arr.length ? Math.max(...arr.map(o => Number(o[key])) || 0) + 1 : 1);
 
 const inRange = (n, low, high) => Number.isInteger(n) && n >= low && n <= high;
 const lenLe = (s, len) => typeof s === 'string' && [...s].length <= len;
@@ -129,7 +129,7 @@ app.post('/api/signup-sheets', async (req, res) => {
 
     if (!inRange(termCode, 1, 999999) || !inRange(section ?? 1,1,999)) return badReq(res, 'Invalid term code or section');
     if (!lenLe(assignmentName || '', 100)) return badReq(res, 'Assignment Name is too long');
-
+    sheets.push({ signupSheetID, termCode, section, assignmentName, notBefore, notAfter });
     await write('signup_sheets.json', sheets);
     return ok(res, { signupSheetID });
 });
@@ -139,7 +139,7 @@ app.delete('/api/signup-sheets/:termCode/:section', async (req, res) => {
     const section = Number (req.params.section);
     let sheets = await read('signup_sheets.json');
     const before = sheets.length;
-    sheets = sheets.filter(s => !(s.termCode === termCode && s.section === section && s.signupSheetID === Number(req.params.signupSheetID)));
+    sheets = sheets.filter(s => !(s.termCode === termCode && s.section === section));
     await write('signup_sheets.json', sheets);
     return ok(res, { deleted: before - sheets.length });
 });
@@ -224,7 +224,7 @@ app.post('/api/signup', async (req, res) => {
     const slot = slots.find(s => s.slotID === Number(slotID) && s.signupSheetID === signupSheetID);
     const signups = await read('signups.json');
     const already = signups.find(s => s.signupSheetID === Number(signupSheetID) && s.memberID === String(memberID));
-    const inThisSlot = signups.filter(s => s.slotID === Number(slotID).length);
+    const inThisSlot = signups.filter(s => s.slotID === Number(slotID)).length;
     if (!slot) return badReq(res, 'Slot not found');
     if (already) return badReq(res, 'Member already signed up for this sheet');
     if (inThisSlot >= slot.maxMembers) return badReq(res, 'Slot is full');
@@ -271,7 +271,7 @@ app.post('/api/grades', async (req, res) => {
         rec.grade = Number(grade);
     }
     if (comment) {
-        rec.comments.push({ts, text: comment})
+        rec.comments.push({ts, text: comment});
     }
     await write ('grades.json', grades);
     return ok(res, { recorded: true, originalGrade });
