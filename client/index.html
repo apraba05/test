@@ -30,7 +30,7 @@
       <h2>Add Members</h2>
       <form id="memberForm">
         <input type="number" id="termCode" placeholder="Term Code" required />
-        <input type="number" id="memberID" placeholder="UWO Student ID" required>
+        <input type="number" id="memberID" placeholder="Member ID" required>
         <input type="text" id="firstName" placeholder="First Name" required />
         <input type="text" id="lastName" placeholder="Last Name" required />
         <input type="role" id="role" placeholder="Role" required />
@@ -38,10 +38,21 @@
       </form>
     </section>
 
-    <section id="Find Members">
+    <section id="findMembers">
+      <h2>List Members</h2>
       <input type="number" id="termCode" placeholder="Term Code" required>
       <input type="number" id="section" placeholder="Section" required>
+      <button id="findMemberButton">Find Members</button>
     </section>
+
+    <section id="deleteMembers">
+      <h2>Delete Members</h2>
+      <input type="number" id="termCode" placeholder="Term Code" required>
+      <input type="list" id="memberIDs" placeholder="List of Member IDs" required>
+      <button id="deleteMemberButton">Delete List of Members</button>
+    </section>
+
+
 
     <script src="script.js"></script>
   </body>
