@@ -80,10 +80,77 @@
       <div id="allSignUpSheets"></div>
     </section>
 
-  
+    <h2>Slots</h2>
+    <section id="addSlotsSection">
+      <h3>Add Slots To Sign-Up Sheet</h3>
+      <input type="number" id="signupSheetID" placeholder="Sign-Up Sheet ID" required>
+      <input type="datetime-local" id="start" placeholder="Start Time" required>
+      <input type="number" id="slot-duration" placeholder="Slot Duration (mins)" required>
+      <input type="number" id="num-slots" placeholder="Number of Slots" required>
+      <input type="number" id="max-members" placeholder="Max Members Per Slot" required>
+      <button id="addSlotsButton">Add Slots</button>
+      <div id="addSlotsResult"></div>
+    </section>
 
+    <section id="listSlotsSection">
+      <h3>List Slots For Sign-Up Sheet</h3>
+      <input type="number" id="signupSheetID" placeholder="Sign-Up Sheet ID" required>
+      <button id="listSlotsButton">List Slots</button>
+      <div id="slotsList"></div>
+    </section>
 
+    <section id="modifySlotSection">
+      <h3>Modify Slot</h3>
+      <input type="number" id="slotID" placeholder="Slot ID" required>
+      <input type="datetime-local" id="start" placeholder="New Start Time">
+      <input type="number" id="slot-duration" placeholder="New Slot Duration (mins)">
+      <input type="number" id="max-members" placeholder="New Max Members">
+      <button id="modifySlotButton">Modify Slot</button>
+      <div id="modifySlotResult"></div>
+    </section>
 
+    <section id="deleteSlotSection">
+      <h3>Delete Slot</h3>
+      <input type="number" id="slotID" placeholder="Slot ID" required>
+      <button id="deleteSlotButton">Delete Slot</button>
+      <div id="deleteSlotResult"></div>
+    </section>
+
+    <h2>Sign-Up</h2>
+    <section id="signUpForSlotSection">
+      <h3>Sign Up For A Slot</h3>
+      <input type="number" id="signupSheetID" placeholder="Sign-Up Sheet ID" required>
+      <input type="number" id="slotID" placeholder="Slot ID" required>
+      <input type="number" id="memberID" placeholder="Member ID" required>
+      <button id="signUpButton">Sign Up</button>
+      <div id="signUpResult"></div>
+    </section>
+
+    <section id="deleteSignUpSection">
+      <h3>Delete A Sign-Up</h3>
+      <input type="number" id="signupSheetID" placeholder="Sign-Up Sheet ID" required>
+      <input type="number" id="memberID" placeholder="Member ID" required>
+      <button id="deleteSignUpButton2">Delete Sign-Up</button>
+      <div id="deleteSignUpResult"></div>
+    </section>
+
+    <h2>Grading</h2>
+    <section id="slotMembersSection">
+      <h3>List Members For Slot</h3>
+      <input type="number" id="slotID" placeholder="Slot ID" required>
+      <button id="listMembersForSlotButton">List Members</button>
+      <div id="membersForSlot"></div>
+    </section>
+
+    <section id="gradeMemberSection">
+      <h3>Enter Or Modify Grade</h3>
+      <input type="number" id="memberID" placeholder="Member ID" required>
+      <input type="number" id="signupSheetID" placeholder="Sign-Up Sheet ID" required>
+      <input type="number" id="grade" placeholder="Grade (0-999)" required>
+      <textarea id="comment" placeholder="Comment"></textarea>
+      <button id="submitGradeButton">Submit Grade</button>
+      <div id="gradeResult"></div>
+    </section>
 
 
     <script src="script.js"></script>
