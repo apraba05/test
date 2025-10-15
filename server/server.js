@@ -69,4 +69,111 @@ app.delete('/api/courses/:termCode/:section', async (req, res) => {
     return ok(res, { deleted: 1 });
 });
 
+// /api/courses/:termCode/:section/members
+app.post('/api/courses/:termCode/:section/members', async (req, res) => {
+    const termCode = Number(req.params.termCode);
+    const section = Number(req.params.section);
+    const { members = [] } = req.body || {};
+    if (!Array.isArray(members) || members.length === 0 || members.length > 100) {
+        return badReq(res, 'Members must be a non-empty array with at most 100 entries');
+    }
+    const membersRead = await read('members.json');
+    let added = 0;
+    const ignored = [];
+
+    for (const m of members) {
+        const {memberID, firstName, lastName, role} = m || {};
+        if (!lenLe(String(memberID || ''), 8) || !lenLe(firstName || '', 200) || !lenLe(lastName || '', 200) || !['student', 'instructor'].includes(role)) {
+            ignored.push(m);
+            continue;
+        }
+        const duplicate = membersRead.find(x => x.termCode === termCode && x.section === section && x.memberID === String(memberID));
+        if (duplicate) {
+            ignored.push(m);
+            continue;
+        }
+        membersRead.push({termCode, section, memberID: String(memberID), firstName, lastName, role});
+        added++;
+    }
+    await write('members.json', membersRead);
+    return ok(res, { added, ignored });
+});
+
+app.get('/api/courses/:termCode/:section/members', async (req, res) => {
+    const termCode = Number(req.params.termCode);
+    const section = Number(req.params.section);
+    const role = (req.query.role || '').toString().trim();
+    const members = await read('members.json');
+    const filtered = members.filter(m => m.termCode === termCode && m.section === section);
+    return ok(res, filtered);
+});
+
+
+app.delete('/api/courses/:termCode/:section/members/:memberID', async (req, res) => {
+    const termCode = Number(req.params.termCode);
+    const section = Number(req.params.section);
+    const {memberIDs = []} = req.body || {};
+    if (!Array.isArray(memberIDs)) return badReq(res, 'memberIDs must be an array');
+    let members = await read('members.json');
+    const before = members.length;  
+    members = members.filter(m => !(m.termCode === termCode && m.section === section && memberIDs.includes(m.memberID)));
+    if (members.length === before) return badReq(res, 'Member not found');
+    await write('members.json', members);
+    return ok(res, { deleted: before - members.length });
+});
+
+// /api/signup-sheets
+app.post('/api/signup-sheets', async (req, res) => {
+    const { termCode, section, assignmentName, notBefore, notAfter} = req.body || {};
+    const sheets = await read('signup_sheets.json');
+    const signupSheetID = nextId(sheets, 'signupSheetID');
+
+    if (!inRange(termCode, 1, 999999) || !inRange(section ?? 1,1,999)) return badReq(res, 'Invalid term code or section');
+    if (!lenLe(assignmentName || '', 100)) return badReq(res, 'Assignment Name is too long');
+
+    await.write('signup_sheets.json', sheets);
+    return ok(res, { signupSheetID });
+});
+
+app.delete('/api/signup-sheets/:signupSheetID', async (req, res) => {
+    const termCode = Number (req.params.termCode);
+    const section = Number (req.params.section);
+    let sheets = await.read('signup_sheets.json');
+    const before = sheets.length;
+    sheets = sheets.filter(s => !(s.termCode === termCode && s.section === section && s.signupSheetID === Number(req.params.signupSheetID)));
+    await.write('signup_sheets.json', sheets);
+    return ok(res, { deleted: before - sheets.length });
+});
+
+app.get('/api/courses/:termCode/:section/signup-sheets', async (req, res) => {
+    const termCode = Number(req.params.termCode);
+    const section = Number(req.params.section);
+    const sheets = await read('signup_sheets.json');
+    return ok (res, sheets.filter(s => s.termCode === termCode && s.section === section));
+});
+
+app.post('/api/signup-sheets/:signupSheetID/slots', async (req, res) => {
+    const signupSheetID = Number(req.params.signupSheetID);
+    const {start, slotDuration, numSlots, maxMembers} = req.body || {};
+    const slots = await read('slots.json');
+    const created = [];
+    let startTs = start;
+    if (!inRange(Number(slotDuration),1,240) || !inRange(Number(numSlots),1,99) || !inRange(maxMembers, 1, 99)) {
+        return badReq(res, 'Invalid slot parameters');
+    }
+    
+    for (let i =0; i < Number(numSlots); i++) {
+        const slotID = nextId(slots, 'slotID');
+        slots.push({ slotID, signupSheetID, start: startTs, slotDuration, maxMembers });
+        created.push(slotID);
+    }
+    await write('slots.json', slots);
+    return ok(res, { created });
+});
+
+app.get('/api/signup-sheets/:signupSheetID/slots', async (req, res) => {
+    const signupSheetID = Number(req.params.signupSheetID);
+    const slots = await read('slots.json');
+    return ok(res, slots.filter(s => s.signupSheetID === signupSheetID));
+});
 
