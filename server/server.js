@@ -4,7 +4,7 @@ const path = require('path');
 const app = express();
 
 app.use(express.json());
-app.use(express.static('public'));
+app.use(express.static('client'));
 
 const dataDir = path.join(__dirname, 'data');
 const file = (name) => path.join(dataDir, name);
@@ -99,7 +99,7 @@ app.post('/api/courses/:termCode/:section/members', async (req, res) => {
     return ok(res, { added, ignored });
 });
 
-app.get('/api/courses/:termCode/:section/members', async (req, res) => {
+app.get('/api/courses/:termCode/:section', async (req, res) => {
     const termCode = Number(req.params.termCode);
     const section = Number(req.params.section);
     const role = (req.query.role || '').toString().trim();
@@ -109,7 +109,7 @@ app.get('/api/courses/:termCode/:section/members', async (req, res) => {
 });
 
 
-app.delete('/api/courses/:termCode/:section/members/:memberID', async (req, res) => {
+app.delete('/api/courses/:termCode/:section/members', async (req, res) => {
     const termCode = Number(req.params.termCode);
     const section = Number(req.params.section);
     const {memberIDs = []} = req.body || {};
@@ -117,7 +117,6 @@ app.delete('/api/courses/:termCode/:section/members/:memberID', async (req, res)
     let members = await read('members.json');
     const before = members.length;  
     members = members.filter(m => !(m.termCode === termCode && m.section === section && memberIDs.includes(m.memberID)));
-    if (members.length === before) return badReq(res, 'Member not found');
     await write('members.json', members);
     return ok(res, { deleted: before - members.length });
 });
@@ -131,18 +130,25 @@ app.post('/api/signup-sheets', async (req, res) => {
     if (!inRange(termCode, 1, 999999) || !inRange(section ?? 1,1,999)) return badReq(res, 'Invalid term code or section');
     if (!lenLe(assignmentName || '', 100)) return badReq(res, 'Assignment Name is too long');
 
-    await.write('signup_sheets.json', sheets);
+    await write('signup_sheets.json', sheets);
     return ok(res, { signupSheetID });
 });
 
-app.delete('/api/signup-sheets/:signupSheetID', async (req, res) => {
+app.delete('/api/signup-sheets/:termCode/:section', async (req, res) => {
     const termCode = Number (req.params.termCode);
     const section = Number (req.params.section);
-    let sheets = await.read('signup_sheets.json');
+    let sheets = await read('signup_sheets.json');
     const before = sheets.length;
     sheets = sheets.filter(s => !(s.termCode === termCode && s.section === section && s.signupSheetID === Number(req.params.signupSheetID)));
-    await.write('signup_sheets.json', sheets);
+    await write('signup_sheets.json', sheets);
     return ok(res, { deleted: before - sheets.length });
+});
+
+app.get('/api/signup-sheets/:termCode/:section', async (req, res) => {
+    const termCode = Number(req.params.termCode);
+    const section = Number(req.params.section);
+    const sheets = await read('signup_sheets.json');
+    return ok(res, sheets.filter(s => s.termCode === termCode && s.section === section));
 });
 
 app.get('/api/courses/:termCode/:section/signup-sheets', async (req, res) => {
@@ -180,7 +186,7 @@ app.get('/api/signup-sheets/:signupSheetID/slots', async (req, res) => {
 app.patch('/api/slots/:slotID', async (req, res) => {
     const slotID = Number(req.params.slotID);
     const { start, slotDuration, maxMembers } = req.body || {};
-    const slots = await.read('slots.json');
+    const slots = await read('slots.json');
     const slot = slots.find(s => s.slotID === slotID);
     if (!slot) return badReq(res, 'Slot not found');
 
@@ -250,7 +256,7 @@ app.post('/api/grades', async (req, res) => {
     const {memberID,signupSheetID,grade, comment = ''} = req.body || {};
     const grades = await read('grades.json');
     const ts = new Date().toISOString();
-    if (!inRange(Number(grade), 0, 100) || !lenLe(comment, 500)) {
+    if (!inRange(Number(grade), 0,999) || !lenLe(comment, 500)) {
         return badReq(res, 'Invalid grade or comment too long');
     }
 
@@ -264,10 +270,16 @@ app.post('/api/grades', async (req, res) => {
         originalGrade = rec.grade;
         rec.grade = Number(grade);
     }
-    if (comment) rec.comment {
+    if (comment) {
         rec.comments.push({ts, text: comment})
     }
     await write ('grades.json', grades);
     return ok(res, { recorded: true, originalGrade });
 });
 
+ensureFiles().then(() => {
+    const PORT = process.env.PORT || 3000;
+    app.listen(PORT, () => {
+        console.log(`Server listening on port ${PORT}`);
+    });
+});
