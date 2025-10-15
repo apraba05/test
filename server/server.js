@@ -2,12 +2,17 @@ const express = require('express');
 const fs = require('fs').promises;
 const path = require('path');
 const app = express();
+const dataDir = path.join(__dirname, '..','client');
+const file = (name) => path.join(dataDir, name);
 
 app.use(express.json());
 app.use(express.static('client'));
 
-const dataDir = path.join(__dirname, 'data');
-const file = (name) => path.join(dataDir, name);
+app.get('/', (req, res) => {
+    res.sendFile(path.join(dataDir, 'index.html'));
+});
+
+
 
 async function ensureFiles() {
     await fs.mkdir(dataDir, { recursive: true });
