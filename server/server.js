@@ -177,3 +177,63 @@ app.get('/api/signup-sheets/:signupSheetID/slots', async (req, res) => {
     return ok(res, slots.filter(s => s.signupSheetID === signupSheetID));
 });
 
+app.patch('/api/slots/:slotID', async (req, res) => {
+    const slotID = Number(req.params.slotID);
+    const { start, slotDuration, maxMembers } = req.body || {};
+    const slots = await.read('slots.json');
+    const slot = slots.find(s => s.slotID === slotID);
+    if (!slot) return badReq(res, 'Slot not found');
+
+    if (slotDuration !== undefined && !inRange(Number(slotDuration), 1, 240)) {
+        return badReq(res, 'Invalid slot duration');
+    }
+
+    if (maxMembers !== undefined && !inRange(Number(maxMembers), 1, 99)) {
+        return badReq(res, 'Invalid max members');
+    }
+
+    if (start !== undefined) slot.start = start;
+    if (slotDuration !== undefined) slot.slotDuration = slotDuration;
+    if (maxMembers !== undefined) slot.maxMembers = maxMembers;
+
+    await write('slots.json', slots);
+
+    const signups = await read('signups.json');
+    const signedMemberIDs = signups.filter(s => s.slotID === slotID).map(s => s.memberID);
+    return ok(res, { updated: 1, signedMemberIDs });
+});
+
+app.delete('/api/slots/:slotID', async (req, res) => {
+    const slotID = Number(req.params.slotID);
+    let slots = await read('slots.json');
+    const before = slots.length;
+    slots = slots.filter(s => s.slotID !== slotID);
+    await write('slots.json', slots);
+    return ok(res, { deleted: before - slots.length});
+});
+
+app.post('/api/signup', async (req, res) => {
+    const {signupSheetID, slotID, memberID} = req.body || {};
+    const slots = await read('slots.json');
+    const slot = slots.find(s => s.slotID === Number(slotID) && s.signupSheetID === signupSheetID);
+    const signups = await read('signups.json');
+    const already = signups.find(s => s.signupSheetID === Number(signupSheetID) && s.memberID === String(memberID));
+    const inThisSlot = signups.filter(s => s.slotID === Number(slotID).length);
+    if (!slot) return badReq(res, 'Slot not found');
+    if (already) return badReq(res, 'Member already signed up for this sheet');
+    if (inThisSlot >= slot.maxMembers) return badReq(res, 'Slot is full');
+    signups.push({ signupSheetID: Number(signupSheetID), slotID: Number(slotID), memberID: String(memberID) });
+    await write('signups.json', signups);
+    return ok(res, { signed: true });
+});
+
+app.delete('/api/signup', async (req, res) => {
+    const { signupSheetID, memberID } = req.body || {};
+    let signups = await read('signups.json');
+    const before = signups.length;
+    const removed = signups.find(s => s.signupSheetID === Number(signupSheetID) && s.memberID === String(memberID));
+    signups = signups.filter(s => !(s.signupSheetID === Number(signupSheetID) && s.memberID === String(memberID)));
+    await write('signups.json', signups);
+    if (!removed) return badReq(res, 'Signup not found');
+    return ok(res, { deleted: before - signups.length });
+});
