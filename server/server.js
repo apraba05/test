@@ -237,3 +237,37 @@ app.delete('/api/signup', async (req, res) => {
     if (!removed) return badReq(res, 'Signup not found');
     return ok(res, { deleted: before - signups.length });
 });
+
+app.get('/api/slots/:slotID/members', async (req, res) => {
+    const slotID = Number(req.params.slotID);
+    const signups = await read('signups.json');
+    const members = await read('members.json');
+    const inSlot = signups.filter(s => s.slotID === slotID).map(s => members.find(m => m.memberID === s.memberID)).filter(Boolean);
+    return ok(res,inSlot);
+});
+
+app.post('/api/grades', async (req, res) => {
+    const {memberID,signupSheetID,grade, comment = ''} = req.body || {};
+    const grades = await read('grades.json');
+    const ts = new Date().toISOString();
+    if (!inRange(Number(grade), 0, 100) || !lenLe(comment, 500)) {
+        return badReq(res, 'Invalid grade or comment too long');
+    }
+
+    let rec = grades.find(g => g.memberID === String(memberID) && g.signupSheetID === Number(signupSheetID));
+    let originalGrade = null;
+
+    if (!rec) {
+        rec = { memberID: String(memberID), signupSheetID: Number(signupSheetID), grade: Number(grade), comment: String(comment), timestamp: ts };
+        grades.push(rec);
+    } else {
+        originalGrade = rec.grade;
+        rec.grade = Number(grade);
+    }
+    if (comment) rec.comment {
+        rec.comments.push({ts, text: comment})
+    }
+    await write ('grades.json', grades);
+    return ok(res, { recorded: true, originalGrade });
+});
+
