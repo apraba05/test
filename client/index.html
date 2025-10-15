@@ -34,7 +34,7 @@
         <input type="number" id="memberID" placeholder="Member ID" required>
         <input type="text" id="firstName" placeholder="First Name" required />
         <input type="text" id="lastName" placeholder="Last Name" required />
-        <input type="role" id="role" placeholder="Role" required />
+        <input type="text" id="role" placeholder="Role" required />
         <button type="submit">Create Student</button>
       </form>
     </section>
@@ -103,8 +103,8 @@
       <h3>Modify Slot</h3>
       <input type="number" id="slotID" placeholder="Slot ID" required>
       <input type="datetime-local" id="start" placeholder="New Start Time">
-      <input type="number" id="slot-duration" placeholder="New Slot Duration (mins)">
-      <input type="number" id="max-members" placeholder="New Max Members">
+      <input type="number" id="slot-duration" min="1" max="240" placeholder="New Slot Duration (mins)">
+      <input type="number" id="max-members" min="1" max="99" placeholder="New Max Members">
       <button id="modifySlotButton">Modify Slot</button>
       <div id="modifySlotResult"></div>
     </section>
@@ -146,7 +146,7 @@
       <h3>Enter Or Modify Grade</h3>
       <input type="number" id="memberID" placeholder="Member ID" required>
       <input type="number" id="signupSheetID" placeholder="Sign-Up Sheet ID" required>
-      <input type="number" id="grade" placeholder="Grade (0-999)" required>
+      <input type="number" id="grade" placeholder="Grade (0-100)" required>
       <textarea id="comment" placeholder="Comment"></textarea>
       <button id="submitGradeButton">Submit Grade</button>
       <div id="gradeResult"></div>
