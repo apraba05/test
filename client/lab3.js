@@ -30,8 +30,9 @@ async function callAPI (url, method = "GET", body = null){
     catch (err) {
         return { error: err.message };
     }
+}
 
-    document.getElementById("courseForm").addEventListener("submit", async (e) => {
+document.getElementById("courseForm").addEventListener("submit", async (e) => {
         e.preventDefault();
         const termCode = Number(document.querySelector("#courseForm #termCode").value);
         const section = Number (document.querySelector("#courseForm #section").value || 1);
@@ -40,12 +41,12 @@ async function callAPI (url, method = "GET", body = null){
         show("courseList", data);
     });
 
-    document.querySelectory("#listCourses button")?.addEventListener("click", async () => {
+document.querySelectory("#listCourses button")?.addEventListener("click", async () => {
         const data = await callAPI("/courses");
         show("courseList", data.data || data);
     });
 
-    document.getElementById("memberForm").addEventListener("submit", async (e) => {
+document.getElementById("memberForm").addEventListener("submit", async (e) => {
         e.preventDefault();
         const termCode = Number(document.querySelector("#memberForm #termCode").value);
         const memberID = sanitizeInput(document.querySelector("#memberID").value);
@@ -57,14 +58,14 @@ async function callAPI (url, method = "GET", body = null){
         show("member-section", data);
     });
 
-    document.getElementById("findMemberButton").addEventListener("click", async () => {
+document.getElementById("findMemberButton").addEventListener("click", async () => {
         const termCode = Number(document.querySelector("#findMembers #termCode").value);
         const section = Number (document.querySelector("#findMembers #section").value);
         const data = await callAPI(`/courses/${termCode}/${section}`);
         show("findMembers",data);
     });
 
-    document.getElementById("deleteMemberButton").addEventListener("click", async () => {
+document.getElementById("deleteMemberButton").addEventListener("click", async () => {
         const termCode = Number(document.querySelector("#deleteMembers #termCode").value);
         const section = Number (document.querySelector("#deleteMembers #section").value);
         const memberIDs = sanitizeInput(document.querySelector("#deleteMembers #memberID").value).split(",").map((s) => s.trim());
@@ -72,4 +73,90 @@ async function callAPI (url, method = "GET", body = null){
         show("deleteMembers",data);
     });
 
-    
+document.getElementById("generateSignUpButton").addEventListener("click", async () => {
+        const termCode = Number(document.querySelector("#signUpSection #termCode").value);
+        const section = Number (document.querySelector("#signUpSectiom #section").value);
+        const assignmentName = sanitizeInput(document.querySelector("#assignmentName").value);
+        const notBefore = document.querySelector("#notBefore").value;
+        const notAfter = document.querySelector("#notAfter").value;
+        const data = await callAPI("/signup-sheets","POST", { termCode, section, assignmentName, notBefore, notAfter });
+        show("signUpSheet",data);
+    });
+
+document.getElementById("listSignUpButton").addEventListener("click", async () => {
+        const termCode = Number(document.querySelector("#listSignUpSection #termCode").value);
+        const section = Number (document.querySelector("#listSignUpSection #section").value);
+        const data = await callAPI(`/signup-sheets/${termCode}/${section}`);
+        show("allSignUpSheets",data);
+    });
+
+document.getElementById("deleteSignUpButton").addEventListener("click", async () => {
+        const termCode = Number(document.querySelector("#deleteSignUpSection #termCode").value);
+        const section = Number (document.querySelector("#deleteSignUpSection #section").value);
+        const data = await callAPI(`/signup-sheets/${termCode}/${section}`,"DELETE");
+        show("deleteSignUpSheet",data);
+    });
+
+document.getElementById("addSlotsButton").addEventListener("click", async () => {
+        const signupSheetID = Number(document.querySelector("#addSlotsSection #signupSheetId").value);
+        const start = document.querySelector("#addSlotsSection #start").value;
+        const slotDuration = Number(document.querySelector("#addSlotsSection #slot-duration").value);
+        const numSlots = Number(document.querySelector("#addSlotsSection #num-slots").value);
+        const maxMembers = Number(document.querySelector("#addSlotsSection #max-members").value);
+        const data = await callAPI(`/signup-sheets/${signupSheetID}/slots`, "POST", { start, slotDuration, numSlots, maxMembers });
+        show("addSlotsResult",data);
+    });
+
+document.getElementById("listSlotsButton").addEventListener("click", async () => {
+        const signupSheetID = Number(document.querySelector("#listSlotsSection #signupSheetId").value);
+        const data = await callAPI(`/signup-sheets/${signupSheetID}/slots`);
+        show("slotsList",data);
+    });
+
+document.getElementById("deleteSlotsButton").addEventListener("click", async () => {
+        const slotID = Number(document.querySelector("#deleteSlotSection #slotId").value);
+        const data = await callAPI(`/slots/${slotID}`, "DELETE");
+        show("deleteSlotResult",data);
+});
+
+
+document.getElementById("modifySlotButton").addEventListener("click", async () => {
+        const slotID = Number(document.querySelector("#modifySlotSection #slotId").value);
+        const start = document.querySelector("#modifySlotSection #start").value;
+        const slotDuration = Number(document.querySelector("#addSlotsSection #slot-duration").value);
+        const maxMembers = Number(document.querySelector("#modifySlotSection #max-members").value);
+        const data = await callAPI(`/slots/${slotID}`, "PATCH", { start, slotDuration, maxMembers });
+        show("modifySlotResult",data);
+    });
+
+document.getElementById("signUpButton").addEventListener("click", async () => {
+    const signupSheetID = Number(document.querySelector("#signUpForSlotSection #signupSheetId").value);
+    const slotID = Number(document.querySelector("#signUpForSlotSection #slotId").value);
+    const memberID = sanitizeInput(document.querySelector("#signUpForSlotSection #memberID").value);
+    const data = await callAPI("/signup", "POST", { signupSheetID, slotID, memberID });
+    show("signupResult",data);
+});
+
+document.getElementById("deleteSignUpButton2").addEventListener("click", async () => {
+    const signupSheetID = Number(document.querySelector("#signUpForSlotSection #signupSheetId").value);
+    const memberID = sanitizeInput(document.querySelector("#signUpForSlotSection #memberID").value);
+    const data = await callAPI("/signup", "DELETE", { signupSheetID, memberID });
+    show("deleteSignupResult",data);
+});
+
+document.getElementById("listMembersForSlotButton").addEventListener("click", async () => {
+    const slotID = Number(document.querySelector("#listMembersForSlotSection #slotId").value);
+    const data = await callAPI(`/slots/${slotID}/members`);
+    show("membersForSlot",data);
+});
+
+document.getElementById("submitGradeButton").addEventListener("click", async () => {
+    const memberID = sanitizeInput(document.querySelector("#gradeMemberSection #memberID").value);
+    const signupSheetID = Number(document.querySelector("#gradeMemberSection #signupSheetId").value);
+    const grade = Number(document.querySelector("#gradeMemberSection #grade").value);
+    const comment = sanitizeInput(document.querySelector("#gradeMemberSection #comment").value);
+    const data = await callAPI("/grades", "POST", { memberID, signupSheetID, grade, comment });
+    show("gradeResult",data);
+});
+
+
