@@ -184,8 +184,10 @@ app.post('/api/signup-sheets/:signupSheetID/slots', async (req, res) => {
 
 app.get('/api/signup-sheets/:signupSheetID/slots', async (req, res) => {
     const signupSheetID = Number(req.params.signupSheetID);
+    if(!Number.isFinite(signupSheetID)) return badReq(res, 'Invalid signupSheetID');
     const slots = await read('slots.json');
-    return ok(res, slots.filter(s => s.signupSheetID === signupSheetID));
+    const filtered = slots.filter(s => String(s.signupSheetID) === String(signupSheetID));
+    return ok(res, filtered);
 });
 
 app.patch('/api/slots/:slotID', async (req, res) => {
@@ -258,28 +260,35 @@ app.get('/api/slots/:slotID/members', async (req, res) => {
 });
 
 app.post('/api/grades', async (req, res) => {
-    const {memberID,signupSheetID,grade, comment = ''} = req.body || {};
+    const {memberID,signupSheetID} = req.body || {};
+    const grade = Number(req.body.grade);
+    const comment = String (req.body.comment || '');
     const grades = await read('grades.json');
     const ts = new Date().toISOString();
-    if (!inRange(Number(grade), 0,999) || !lenLe(comment, 500)) {
-        return badReq(res, 'Invalid grade or comment too long');
+    if (!Number.isFinite(grade) || grade < 0 || grade > 999) {
+        return badReq(res, 'Invalid grade');
+    }
+
+    if ([...comment].length > 500) {
+        return badReq(res, 'Comment is too long');
     }
 
     let rec = grades.find(g => g.memberID === String(memberID) && g.signupSheetID === Number(signupSheetID));
     let originalGrade = null;
 
     if (!rec) {
-        rec = { memberID: String(memberID), signupSheetID: Number(signupSheetID), grade: Number(grade), comment: String(comment), timestamp: ts };
+        rec = { memberID: String(memberID), signupSheetID: Number(signupSheetID), grade, comments: [] };
         grades.push(rec);
     } else {
         originalGrade = rec.grade;
-        rec.grade = Number(grade);
+        rec.grade = grade;
+        if (!Array.isArray(rec.comments)) rec.comments = [];
     }
     if (comment) {
         rec.comments.push({ts, text: comment});
     }
     await write ('grades.json', grades);
-    return ok(res, { recorded: true, originalGrade });
+    return ok(res, { recorded: true, originalGrade , current: rec});
 });
 
 ensureFiles().then(() => {
@@ -288,3 +297,8 @@ ensureFiles().then(() => {
         console.log(`Server listening on port ${PORT}`);
     });
 });
+
+app.get('/api/slots', async (req, res) => {
+    const slots = await read('slots.json');
+    return ok(res, slots);
+  });
