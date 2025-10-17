@@ -73,8 +73,8 @@ app.post('/api/courses/:termCode/:section/members', async (req, res) => {
     const termCode = Number(req.params.termCode);
     const section = Number(req.params.section);
     const { members = [] } = req.body || {};
-    if (!Array.isArray(members) || members.length === 0 || members.length > 100) {
-        return badReq(res, 'Members must be a non-empty array with at most 100 entries');
+    if (!Array.isArray(members)) {
+        return badReq(res, 'MemberIDs must be an array');
     }
     const membersRead = await read('members.json');
     let added = 0;
@@ -82,7 +82,7 @@ app.post('/api/courses/:termCode/:section/members', async (req, res) => {
 
     for (const m of members) {
         const {memberID, firstName, lastName, role} = m || {};
-        if (!lenLe(String(memberID || ''), 8) || !lenLe(firstName || '', 200) || !lenLe(lastName || '', 200) || !['student', 'instructor'].includes(role)) {
+        if (!lenLe(String(memberID || ''), 9) || !lenLe(firstName || '', 200) || !lenLe(lastName || '', 200)) {
             ignored.push(m);
             continue;
         }
@@ -96,6 +96,20 @@ app.post('/api/courses/:termCode/:section/members', async (req, res) => {
     }
     await write('members.json', membersRead);
     return ok(res, { added, ignored });
+});
+
+app.post('/api/courses/:termCode/:section/members/delete', async (req, res) => {
+    const termCode = Number(req.params.termCode);
+    const section = Number(req.params.section);
+    const { memberIDs = [] } = req.body || {};
+    if (!Array.isArray(memberIDs)) {
+        return badReq(res, 'memberIDs must be an array');
+    }
+    let members = await read('members.json');
+    const before = members.length;
+    members = members.filter(m => !(m.termCode === termCode && m.section === section && memberIDs.includes(m.memberID)));
+    await write('members.json', members);
+    return ok(res, { deleted: before - members.length });
 });
 
 app.get('/api/courses/:termCode/:section', async (req, res) => {

@@ -22,7 +22,10 @@
   </section>
 
     <section id="listCourses">
-    <h3>Available Courses</h3>
+      <h2>List Courses</h2>
+      <div id="listCourses" style="margin-top: 1em;">
+        <button id="listCoursesBtn" type="button">List Courses</button>
+      </div>
     <ul id="courseList"></ul>
   </section>
 
@@ -31,6 +34,7 @@
       <h3>Add Members</h3>
       <form id="memberForm">
         <input type="number" id="termCode" placeholder="Term Code" required />
+        <input type="number" id="section" placeholder="Section" required>
         <input type="text" id="memberID" placeholder="Member ID" required>
         <input type="text" id="firstName" placeholder="First Name" required />
         <input type="text" id="lastName" placeholder="Last Name" required />
