@@ -53,6 +53,7 @@
     <section id="deleteMembers">
       <h3>Delete Members</h3>
       <input type="number" id="termCode" placeholder="Term Code" required>
+      <input type="number" id="section" placeholder="Section" required>
       <input type="text" id="memberIDs" placeholder="List of Member IDs" required>
       <button id="deleteMembersButton">Delete List of Members</button>
       <div id="deleteMemberDiv"></div>
@@ -64,8 +65,8 @@
       <input type="number" id="termCode" placeholder="Term Code" required>
       <input type="text" id="assignmentName" placeholder="Assignment Name" required>
       <input type="number" id="section" placeholder="Section" required>
-      <input type="time" id="not-before" placeholder="Not Before Date" required>
-      <input type="time" id="not-after" placeholder="Not After Date" required>
+      <input type="datetime-local" id="not-before" placeholder="Not Before Date" required>
+      <input type="datetime-local" id="not-after" placeholder="Not After Date" required>
       <button id="generateSignUpButton">Generate Sign-Up Sheet</button>
       <div id="signUpSheet"></div>
     </section>
@@ -158,4 +159,5 @@
       <div id="gradeResult"></div>
     </section>
   </body>
+  <script src="lab3.js"></script>
 </html>

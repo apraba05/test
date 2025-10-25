@@ -80,4 +80,43 @@ body {
         width: 90%; 
         max-width: 400px;
     }
-  
+
+.slots-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.slot-card {
+  border: 1px solid #d9d9d9;
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+  transition: box-shadow .15s ease;
+}
+.slot-card:hover { box-shadow: 0 2px 12px rgba(0,0,0,.12); }
+
+.slot-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 12px; cursor: pointer; user-select: none;
+}
+.slot-time { font-weight: 600; }
+.slot-cap { font-size: 12px; opacity: .8; }
+
+.slot-badge {
+  display: inline-block; width: 10px; height: 10px; border-radius: 999px;
+  margin-left: 8px; background: #bbb; vertical-align: middle;
+}
+.slot-badge.ok { background: #25a244; }   /* has room */
+.slot-badge.full { background: #c1121f; } /* full */
+
+.slot-body { display: none; padding: 10px 12px 12px; border-top: 1px solid #eee; }
+.slot-body.open { display: block; }
+
+.slot-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.slot-actions button {
+  padding: 6px 10px; border-radius: 8px; border: 1px solid #d0d0d0;
+  background: #f8f8f8; cursor: pointer;
+}
+.slot-actions button:hover { background: #efefef; }

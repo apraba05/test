@@ -6,6 +6,116 @@ function sanitizeInput(input) {
     return div.textContent;
 }
 
+function parseIDs(rawInput) {
+    return (rawInput || "").split(/[^A-Za-z0-9_-]+/g).map(s => s.trim()).filter(Boolean);
+}
+
+function toISOLocal(datetimeLocalValue) {
+    // "2025-10-25T13:45" -> "2025-10-25T13:45:00"
+    if (!datetimeLocalValue) return "";
+    return datetimeLocalValue.length === 16 ? (datetimeLocalValue + ":00") : datetimeLocalValue;
+  }
+  
+  async function slotsWithCounts(signupSheetId) {
+    const resp = await callAPI(`/signup-sheets/${signupSheetId}/slots`);
+    const slots = resp?.data ?? resp ?? [];
+    // fetch members per slot (reuses your GET /api/slots/:slotID/members)
+    const withCounts = await Promise.all(slots.map(async s => {
+      const m = await callAPI(`/slots/${s.slotID}/members`);
+      const members = m?.data ?? m ?? [];
+      return { ...s, _members: members, _count: members.length };
+    }));
+    return withCounts;
+  }
+  
+  function renderSlotsGrid(hostId, slots, signupSheetId) {
+    const host = document.getElementById(hostId);
+    if (!host) return;
+  
+    // ensure a stable container that doesn't replace buttons
+    let out = host.querySelector(".output");
+    if (!out) { out = document.createElement("div"); out.className = "output"; host.appendChild(out); }
+    out.innerHTML = ""; // clear
+  
+    const grid = document.createElement("div");
+    grid.className = "slots-grid";
+  
+    slots.forEach(slot => {
+      const capStr = `${slot._count || 0}/${slot.maxMembers}`;
+      const hasRoom = (slot._count || 0) < Number(slot.maxMembers || 0);
+  
+      const card = document.createElement("div");
+      card.className = "slot-card";
+  
+      const head = document.createElement("div");
+      head.className = "slot-head";
+      head.innerHTML = `
+        <div>
+          <div class="slot-time">${new Date(slot.start).toLocaleString()}</div>
+          <div class="slot-cap">Duration: ${slot.slotDuration} min &nbsp;•&nbsp; ${capStr} signed
+            <span class="slot-badge ${hasRoom ? 'ok' : 'full'}"></span>
+          </div>
+        </div>
+        <div>▼</div>
+      `;
+  
+      const body = document.createElement("div");
+      body.className = "slot-body";
+      body.innerHTML = `
+        <div><strong>Slot ID:</strong> ${slot.slotID}</div>
+        <div class="slot-actions">
+          <button type="button" data-act="signup">Sign Up</button>
+          <button type="button" data-act="members">List Members</button>
+          <button type="button" data-act="delete">Delete Slot</button>
+        </div>
+      `;
+  
+      head.addEventListener("click", () => {
+        body.classList.toggle("open");
+        head.querySelector('div:last-child').textContent = body.classList.contains('open') ? '▲' : '▼';
+      });
+  
+      body.addEventListener("click", async (e) => {
+        const act = e.target?.dataset?.act;
+        if (!act) return;
+  
+        if (act === "signup") {
+          const memberId = prompt("Enter your Member ID to sign up for this slot:");
+          if (!memberId) return;
+          const resp = await callAPI("/signup", "POST", {
+            signupSheetID: signupSheetId,
+            slotID: slot.slotID,
+            memberID: memberId
+          });
+          alert(resp.ok ? "Signed up!" : (resp.error || "Signup failed"));
+          // refresh counts
+          const refresh = await slotsWithCounts(signupSheetId);
+          renderSlotsGrid(hostId, refresh, signupSheetId);
+  
+        } else if (act === "members") {
+          const m = await callAPI(`/slots/${slot.slotID}/members`);
+          const members = m?.data ?? m ?? [];
+          if (!members.length) { alert("No one signed up yet."); return; }
+          alert(members.map(x => `${x.memberID} — ${x.firstName || ''} ${x.lastName || ''}`.trim()).join("\n"));
+  
+        } else if (act === "delete") {
+          if (!confirm("Delete this slot?")) return;
+          const d = await callAPI(`/slots/${slot.slotID}`, "DELETE");
+          alert(d.ok ? "Slot deleted." : (d.error || "Delete failed"));
+          // refresh grid
+          const refresh = await slotsWithCounts(signupSheetId);
+          renderSlotsGrid(hostId, refresh, signupSheetId);
+        }
+      });
+  
+      card.appendChild(head);
+      card.appendChild(body);
+      grid.appendChild(card);
+    });
+  
+    out.appendChild(grid);
+  }
+  
 function show(_, data) {
     alert(JSON.stringify(data, null, 2));
 }
@@ -65,7 +175,8 @@ document.getElementById("deleteMembersButton").addEventListener("click", async (
     e.preventDefault();
     const termCode = Number(document.querySelector("#deleteMembers #termCode").value);
     const section = Number(document.querySelector("#deleteMembers #section").value);
-    const memberIDs = sanitizeInput(document.querySelector("#deleteMembers #memberIDs").value).split(",").map((s) => s.trim());
+    const rawIDs = document.querySelector("#deleteMembers #memberIDs").value;
+    const memberIDs = parseIDs(rawIDs);
     console.log('Deleting members:', { termCode, section, memberIDs });
     const data = await callAPI(`/courses/${termCode}/${section}/members/delete`, "POST", { memberIDs });
     show("deleteMemberDiv", data);
@@ -104,58 +215,47 @@ document.getElementById("deleteSignUpButton").addEventListener("click", async ()
 
 // Add Slots
 document.getElementById("addSlotsButton").addEventListener("click", async () => {
-    const input = document.querySelector("#addSlotsSection #signupSheetId");
-    if (!input) {
-        alert("Signup Sheet ID input not found");
+    const root = document.getElementById("addSlotsSection");
+    const signupSheetId = Number(root.querySelector("#signupSheetId").value);
+    const startRaw = root.querySelector("#start").value || "";
+    const slotDuration = Number(root.querySelector("#slot-duration")?.value || 0);
+    const numSlots = Number(root.querySelector("#num-slots")?.value || 0);
+    const maxMembers = Number(root.querySelector("#max-members")?.value || 0);
+
+    if (!signupSheetId || !startRaw || !slotDuration || !numSlots || !maxMembers) {
+        alert('Please fill all slot creation fields.');
         return;
     }
-    const signupSheetId = Number(input.value);
-    if (!signupSheetId) {
-        alert("Please enter a valid Signup Sheet ID");
-        return;
-    }
-    const start = document.querySelector("#addSlotsSection #start").value;
-    const slotDuration = Number(document.querySelector("#addSlotsSection #slot-duration").value);
-    const numSlots = Number(document.querySelector("#addSlotsSection #num-slots").value);
-    const maxMembers = Number(document.querySelector("#addSlotsSection #max-members").value);
-    if (!start || !slotDuration || !numSlots || !maxMembers) {
-        alert('Please fill in all slots details.');
-        return;
-    }
-    const data = await callAPI(`/signup-sheets/${signupSheetId}/slots`, "POST", { start, slotDuration, numSlots, maxMembers });
-    if (data.created && data.created.length > 0) {
-        alert("Created slot IDs: " + data.created.join(", "));
-    } else {
-        alert(JSON.stringify(data, null, 2));
-    }
+
+    const payload = {
+        start: toISOLocal(startRaw), slotDuration, numSlots, maxMembers 
+    };
+
+    const resp = await callAPI(`/signup-sheets/${signupSheetId}/slots`, "POST", payload);
+    show("addSlotsResult", resp);
+    const slots = await slotsWithCounts(signupSheetId);
+    renderSlotsGrid("slotsList", slots, signupSheetId);
 });
 
 // List Slots
 document.getElementById("listSlotsButton").addEventListener("click", async () => {
     const input = document.querySelector("#listSlotsSection #signupSheetId");
-    if (!input) {
-        alert("Signup Sheet ID input not found");
-        return;
-    }
-    const signupSheetId = Number(input.value);
+    const signupSheetId = Number(input?.value || 0);
     if (!signupSheetId) {
         alert("Please enter a valid Signup Sheet ID");
         return;
     }
-    const data = await callAPI(`/signup-sheets/${signupSheetId}/slots`);
-    if (!data || data.length === 0) {
+    const slots = await slotsWithCounts(signupSheetId);
+    if (!Array.isArray(slots) || slots.length === 0) {
         alert("No slots found for this Signup Sheet ID.");
+        renderSlotsGrid("slotsList", [], signupSheetId);
         return;
     }
-    let formatted = data.map((slot) =>
-        `Slot ID: ${slot.slotID}\nStart: ${slot.start}\nDuration: ${slot.slotDuration} mins\nMax members: ${slot.maxMembers}`
-    ).join("\n\n");
-    alert(`Slots for Signup Sheet ${signupSheetId}:\n\n${formatted}`);
-    show("slotsList", data);
+    renderSlotsGrid("slotsList", slots, signupSheetId);
 });
 
 // Delete Slot
-document.getElementById("deleteSlotsButton").addEventListener("click", async () => {
+document.getElementById("deleteSlotButton").addEventListener("click", async () => {
     const slotId = Number(document.querySelector("#deleteSlotSection #slotId").value);
     if (!slotId) {
         alert("Please enter a valid Slot ID");
