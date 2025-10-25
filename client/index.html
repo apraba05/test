@@ -23,7 +23,7 @@
 
     <section id="listCourses">
       <h2>List Courses</h2>
-      <div id="listCourses" style="margin-top: 1em;">
+      <div id="listCoursesContainer" style="margin-top: 1em;">
         <button id="listCoursesBtn" type="button">List Courses</button>
       </div>
     <ul id="courseList"></ul>
@@ -107,7 +107,7 @@
 
     <section id="modifySlotSection">
       <h3>Modify Slot</h3>
-      <input type="number" id="slotID" placeholder="Slot ID" required>
+      <input type="number" id="slotId" placeholder="Slot ID" required>
       <input type="datetime-local" id="start" placeholder="New Start Time">
       <input type="number" id="slot-duration" min="1" max="240" placeholder="New Slot Duration (mins)">
       <input type="number" id="max-members" min="1" max="99" placeholder="New Max Members">
@@ -117,7 +117,7 @@
 
     <section id="deleteSlotSection">
       <h3>Delete Slot</h3>
-      <input type="number" id="slotID" placeholder="Slot ID" required>
+      <input type="number" id="slotId" placeholder="Slot ID" required>
       <button id="deleteSlotButton">Delete Slot</button>
       <div id="deleteSlotResult"></div>
     </section>
@@ -143,22 +143,19 @@
     <h2>Grading</h2>
     <section id="slotMembersSection">
       <h3>List Members For Slot</h3>
-      <input type="number" id="slotID" placeholder="Slot ID" required>
+      <input type="number" id="slotId" placeholder="Slot ID" required>
       <button id="listMembersForSlotButton">List Members</button>
       <div id="membersForSlot"></div>
     </section>
 
     <section id="gradeMemberSection">
       <h3>Enter Or Modify Grade</h3>
-      <input type="number" id="memberID" placeholder="Member ID" required>
-      <input type="number" id="signupSheetID" placeholder="Sign-Up Sheet ID" required>
+      <input type="number" id="memberId" placeholder="Member ID" required>
+      <input type="number" id="signupSheetId" placeholder="Sign-Up Sheet ID" required>
       <input type="number" id="grade" placeholder="Grade (0-100)" required>
       <textarea id="comment" placeholder="Comment"></textarea>
       <button id="submitGradeButton">Submit Grade</button>
       <div id="gradeResult"></div>
     </section>
-
-
-    <script src="script.js"></script>
   </body>
 </html>
