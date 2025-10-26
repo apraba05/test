@@ -25,7 +25,7 @@ async function ensureFiles() {
     }
 }
 
-const read = async (fname) => JSON.parse(await fs.readFile(file(fname)));
+const read = async (fname) => JSON.parse(await fs.readFile(file(fname),'utf8'));
 const write = async (fname,data) => fs.writeFile(file(fname), JSON.stringify(data, null, 2));
 const nextId = (arr,key) => (arr.length ? Math.max(...arr.map(o => Number(o[key])) || 0) + 1 : 1);
 
@@ -157,6 +157,51 @@ app.delete('/api/signup-sheets/:termCode/:section', async (req, res) => {
     return ok(res, { deleted: before - sheets.length });
 });
 
+// 1) SPECIFIC – must come first
+app.get('/api/signup-sheets/:signupSheetID/slots', async (req, res) => {
+    const signupSheetID = Number(req.params.signupSheetID);
+    if (!Number.isFinite(signupSheetID)) return badReq(res, 'Invalid signupSheetID');
+  
+    let slots = [];
+    try { slots = await read('slots.json'); } 
+    catch (err) { console.error('read slots.json failed:', err); return ok(res, []); }
+  
+    const rows = Array.isArray(slots)
+      ? slots.filter(s => Number(s.signupSheetID ?? s.signupSheetId) === signupSheetID)
+      : [];
+  
+    return ok(res, rows);
+  });
+
+  // List the members who signed up for a specific slot
+app.get('/api/slots/:slotID/members', async (req, res) => {
+    const slotID = Number(req.params.slotID);
+    if (!Number.isFinite(slotID)) return badReq(res, 'Invalid slotID');
+  
+    try {
+      const [signups, members] = await Promise.all([
+        read('signups.json'),
+        read('members.json')
+      ]);
+  
+      const su = Array.isArray(signups) ? signups : [];
+      const mem = Array.isArray(members) ? members : [];
+  
+      // collect memberIDs for this slot
+      const ids = su
+        .filter(su => Number(su.slotID) === slotID)
+        .map(su => String(su.memberID));
+  
+      // return full member objects in the same shape your UI expects
+      const out = mem.filter(m => ids.includes(String(m.memberID)));
+  
+      return ok(res, out); // { ok:true, data:[...] }
+    } catch (err) {
+      console.error('GET /api/slots/:slotID/members failed:', err);
+      return ok(res, []);
+    }
+  });  
+  
 app.get('/api/signup-sheets/:termCode/:section', async (req, res) => {
     const termCode = Number(req.params.termCode);
     const section = Number(req.params.section);
@@ -189,15 +234,7 @@ app.post('/api/signup-sheets/:signupSheetID/slots', async (req, res) => {
     await write('slots.json', slots);
     return ok(res, { created });
 });
-
-app.get('/api/signup-sheets/:signupSheetID/slots', async (req, res) => {
-    const signupSheetID = Number(req.params.signupSheetID);
-    if(!Number.isFinite(signupSheetID)) return badReq(res, 'Invalid signupSheetID');
-    const slots = await read('slots.json');
-    const filtered = slots.filter(s => String(s.signupSheetID) === String(signupSheetID));
-    return ok(res, filtered);
-});
-
+  
 app.patch('/api/slots/:slotID', async (req, res) => {
     const slotID = Number(req.params.slotID);
     const { start, slotDuration, maxMembers } = req.body || {};
@@ -259,6 +296,8 @@ app.delete('/api/signup', async (req, res) => {
     return ok(res, { deleted: before - signups.length });
 });
 
+
+  
 app.get('/api/slots/:slotID/members', async (req, res) => {
     const slotID = Number(req.params.slotID);
     const signups = await read('signups.json');
@@ -310,3 +349,28 @@ app.get('/api/slots', async (req, res) => {
     const slots = await read('slots.json');
     return ok(res, slots);
   });
+
+// Remove a specific member from a specific slot (self-cancel)
+app.delete('/api/slots/:slotID/signups/:memberID', async (req, res) => {
+    const slotID   = Number(req.params.slotID);
+    const memberID = String(req.params.memberID || '').trim();
+  
+    if (!Number.isFinite(slotID) || !memberID) {
+      return badReq(res, 'Invalid slotID/memberID');
+    }
+    // basic format check (8 chars per rubric; tighten/loosen if yours differs)
+    if (memberID.length !== 8) {
+      return badReq(res, 'memberID must be 8 characters.');
+    }
+  
+    const signups = await read('signups.json');
+    const before  = signups.length;
+    const kept    = signups.filter(su => !(Number(su.slotID) === slotID && String(su.memberID) === memberID));
+  
+    if (kept.length === before) {
+      return res.status(404).json({ ok:false, error:'No matching signup' });
+    }
+    await write('signups.json', kept);
+    return ok(res, { deleted: true, removed: before - kept.length });
+  });
+  
