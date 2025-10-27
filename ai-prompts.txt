@@ -1,1 +1,2 @@
-# Record all AI tools and prompts that you used to create substantial amounts of code.
+Generate concise, human-friendly alerts for web app user actions based on REST API responses.
+The goal is to keep alerts polite, clear, and emotionally positive — avoiding technical jargon while still conveying success, warnings, or errors.
