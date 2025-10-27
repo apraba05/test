@@ -255,46 +255,89 @@ function toISOLocal(datetimeLocalValue) {
   
     // ensure a stable container that doesn't replace buttons
     let out = host.querySelector(".output");
-    if (!out) { out = document.createElement("div"); out.className = "output"; host.appendChild(out); }
-    out.innerHTML = ""; // clear
+    if (!out) {
+      out = document.createElement("div");
+      out.className = "output";
+      host.appendChild(out);
+    }
+    out.textContent = ""; // clear safely
   
     const grid = document.createElement("div");
     grid.className = "slots-grid";
   
-    slots.forEach(slot => {
+    slots.forEach((slot) => {
       const capStr = `${slot._count || 0}/${slot.maxMembers}`;
       const hasRoom = (slot._count || 0) < Number(slot.maxMembers || 0);
   
       const card = document.createElement("div");
       card.className = "slot-card";
   
+      // --- Head section ---
       const head = document.createElement("div");
       head.className = "slot-head";
-      head.innerHTML = `
-        <div>
-          <div class="slot-time">${new Date(slot.start).toLocaleString()}</div>
-          <div class="slot-cap">Duration: ${slot.slotDuration} min &nbsp;•&nbsp; ${capStr} signed
-            <span class="slot-badge ${hasRoom ? 'ok' : 'full'}"></span>
-          </div>
-        </div>
-        <div>▼</div>
-      `;
   
+      const headLeft = document.createElement("div");
+  
+      const timeDiv = document.createElement("div");
+      timeDiv.className = "slot-time";
+      timeDiv.appendChild(
+        document.createTextNode(new Date(slot.start).toLocaleString())
+      );
+  
+      const capDiv = document.createElement("div");
+      capDiv.className = "slot-cap";
+      capDiv.appendChild(
+        document.createTextNode(
+          `Duration: ${Number(slot.slotDuration)} min • ${capStr} signed `
+        )
+      );
+      const badge = document.createElement("span");
+      badge.className = `slot-badge ${hasRoom ? "ok" : "full"}`;
+      capDiv.appendChild(badge);
+  
+      headLeft.appendChild(timeDiv);
+      headLeft.appendChild(capDiv);
+  
+      const headRight = document.createElement("div");
+      headRight.textContent = "▼";
+  
+      head.appendChild(headLeft);
+      head.appendChild(headRight);
+  
+      // --- Body section ---
       const body = document.createElement("div");
       body.className = "slot-body";
-      body.innerHTML = `
-        <div><strong>Slot ID:</strong> ${slot.slotID}</div>
-        <div class="slot-actions">
-          <button type="button" data-act="signup">Sign Up</button>
-          <button type="button" data-act="members">List Members</button>
-          <button type="button" data-act="delete">Delete Slot</button>
-          <button type="button" data-act="remove-self">Remove Member</button>
-        </div>
-      `;
   
+      const idRow = document.createElement("div");
+      const idStrong = document.createElement("strong");
+      idStrong.textContent = "Slot ID:";
+      idRow.appendChild(idStrong);
+      idRow.appendChild(document.createTextNode(" " + String(slot.slotID)));
+      body.appendChild(idRow);
+  
+      const actions = document.createElement("div");
+      actions.className = "slot-actions";
+      const actionsList = [
+        ["Sign Up", "signup"],
+        ["List Members", "members"],
+        ["Delete Slot", "delete"],
+        ["Remove Member", "remove-self"],
+      ];
+  
+      actionsList.forEach(([label, act]) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.act = act;
+        btn.textContent = label;
+        actions.appendChild(btn);
+      });
+  
+      body.appendChild(actions);
+  
+      // --- Toggle and click handling ---
       head.addEventListener("click", () => {
         body.classList.toggle("open");
-        head.querySelector('div:last-child').textContent = body.classList.contains('open') ? '▲' : '▼';
+        headRight.textContent = body.classList.contains("open") ? "▲" : "▼";
       });
   
       body.addEventListener("click", async (e) => {
@@ -307,45 +350,54 @@ function toISOLocal(datetimeLocalValue) {
           const resp = await callAPI("/signup", "POST", {
             signupSheetID: signupSheetId,
             slotID: slot.slotID,
-            memberID: memberId
+            memberID: memberId,
           });
-          alert(resp.ok ? "Signed up!" : (resp.error || "Signup failed"));
-          // refresh counts
+          alert(resp.ok ? "Signed up!" : resp.error || "Signup failed");
           const refresh = await slotsWithCounts(signupSheetId);
           renderSlotsGrid(hostId, refresh, signupSheetId);
-  
         } else if (act === "members") {
           const m = await callAPI(`/slots/${slot.slotID}/members`);
           const members = m?.data ?? m ?? [];
-          if (!members.length) { alert("No one signed up yet."); return; }
-          alert(members.map(x => `${x.memberID} — ${x.firstName || ''} ${x.lastName || ''}`.trim()).join("\n"));
-  
+          if (!members.length) {
+            alert("No one signed up yet.");
+            return;
+          }
+          alert(
+            members
+              .map(
+                (x) =>
+                  `${x.memberID} — ${x.firstName || ""} ${x.lastName || ""}`.trim()
+              )
+              .join("\n")
+          );
         } else if (act === "delete") {
           if (!confirm("Delete this slot?")) return;
           const d = await callAPI(`/slots/${slot.slotID}`, "DELETE");
-          alert(d.ok ? "Slot deleted." : (d.error || "Delete failed"));
-          // refresh grid
+          alert(d.ok ? "Slot deleted." : d.error || "Delete failed");
           const refresh = await slotsWithCounts(signupSheetId);
           renderSlotsGrid(hostId, refresh, signupSheetId);
         } else if (act === "remove-self") {
-            const memberId = prompt("Enter your Member ID to remove:");
-            if (!memberId) return;
-            await callAPI(`/slots/${slot.slotID}/signups/${encodeURIComponent(memberId)}`, "DELETE");
-            alert("You have been removed from this slot.");
-            // refresh the grid to update counts/badges
-            const refresh = await slotsWithCounts(signupSheetId);
-            renderSlotsGrid(hostId, refresh, signupSheetId);
+          const memberId = prompt("Enter your Member ID to remove:");
+          if (!memberId) return;
+          await callAPI(
+            `/slots/${slot.slotID}/signups/${encodeURIComponent(memberId)}`,
+            "DELETE"
+          );
+          alert("Member has been removed!");
+          const refresh = await slotsWithCounts(signupSheetId);
+          renderSlotsGrid(hostId, refresh, signupSheetId);
         }
       });
   
+      // --- Append ---
       card.appendChild(head);
       card.appendChild(body);
       grid.appendChild(card);
     });
   
     out.appendChild(grid);
-    }
-
+  }
+  
 async function callAPI(url, method = "GET", body = null) {
     const opts = { method, headers: { "Content-Type": "application/json" } };
     if (body) opts.body = JSON.stringify(body);

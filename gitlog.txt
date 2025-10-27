@@ -1,0 +1,167 @@
+commit 6d0e570d59dfe78078c15270da210d876351d2a2
+Author: aprapaha <apraba05@gmail.com>
+Date:   Sun Oct 26 23:25:05 2025 -0400
+
+    feat: ai prompt needed to add alert user friendliness
+
+commit bffbf6e68bd50ac9f72fbe3d32a21b7094ac616a
+Author: aprapaha <apraba05@gmail.com>
+Date:   Sun Oct 26 23:14:59 2025 -0400
+
+    fix: code alerts for user friendliness
+
+commit e2a77180c730eb41c95c78c5e47f327f3724dd15
+Author: aprapaha <apraba05@gmail.com>
+Date:   Sun Oct 26 17:32:16 2025 -0400
+
+    fix: bugs with apis and listing parameters
+
+commit dce2419840b97daa03cac8d15bf2e14eae7a37f5
+Author: aprapaha <apraba05@gmail.com>
+Date:   Sat Oct 25 14:08:26 2025 -0400
+
+    fix: bugs and improved UI functionalities for list slots sign up sheet
+
+commit bd49bae5fbc304b04a57faa2e4f2408a1a535843
+Author: aprapaha <apraba05@gmail.com>
+Date:   Sat Oct 25 12:48:46 2025 -0400
+
+    feat: updated html to fix bugs in UI
+
+commit ca629575b514d41f07a00ccc9d067c9e8b027ac8
+Author: aprapaha <apraba05@gmail.com>
+Date:   Thu Oct 16 23:19:48 2025 -0400
+
+    fix: bugs with inconsistencies in html and js to implement functionalities
+
+commit 8e7ae8b3f59e6845dad5b7e703f03a16e1003735
+Author: aprapaha <apraba05@gmail.com>
+Date:   Thu Oct 16 22:28:59 2025 -0400
+
+    fix: updated bugs and fix implemented
+
+commit 891c5ce1d06a2785e780e655e933220bf8130eb1
+Author: aprapaha <apraba05@gmail.com>
+Date:   Thu Oct 16 13:39:12 2025 -0400
+
+    feat: updated lab3 with grade, slot and sign up to integrate backend with frontend
+
+commit 11e5e51a50cc7ba36977b677029f0285dfedc50e
+Author: aprapaha <apraba05@gmail.com>
+Date:   Thu Oct 16 12:29:13 2025 -0400
+
+    feat: updated lab3.js to integrate frontend with backend operations such as members and courses
+
+commit 435cbac57524083a9d5434477209bbd4cb4eacae
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 23:17:41 2025 -0400
+
+    fix: debugged list slots api
+
+commit 960a6d432946004e570bd1bdddcb8442911f623a
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 18:40:34 2025 -0400
+
+    fix: issues with grade api
+
+commit d2e503c59d502228dc80b1fb5f26a4f781a7cd34
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 17:16:32 2025 -0400
+
+    fix: bugs and issues with server side code
+
+commit b860be171104d8ff7192d82aa3c709eac75e938b
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 17:07:20 2025 -0400
+
+    fix: syntax fixes with some new operations added
+
+commit f15f7438383ecbae06586204770d7326393065ad
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 16:44:23 2025 -0400
+
+    feat: updated api operations for grading
+
+commit 2502c3d22fb02a1437288c7127d646f77342d979
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 16:36:25 2025 -0400
+
+    feat: updated api with signup sheet operations
+
+commit 38eb19512c80ad1bbaa0077c5042ff43e9c2ece2
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 16:24:56 2025 -0400
+
+    feat: creating rest api for memebrs and sign up sheet
+
+commit e790f53689f49d3d46793fc47d16ee77c6e9d689
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 15:33:35 2025 -0400
+
+    feat: updated API operations for courses
+
+commit e12cc81a920fb827c51a8726b11a8bb80a9f8b74
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 13:55:25 2025 -0400
+
+    feat: updated css for styling
+
+commit 96edef435958b82306f36fc1133e5a9799a0e183
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 13:34:17 2025 -0400
+
+    feat: updated html structure with slot and grading functionalities
+
+commit 1e9d270e6ad4eee64bd23330cc285336d8ec5e27
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 13:23:09 2025 -0400
+
+    feat: updated html for the sign up sheets
+
+commit fab5efc1c0074ada9d677c1a2931fffd8a0b4380
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 13:16:13 2025 -0400
+
+    feat: updated html with sign up sheet implemented
+
+commit 8344dbc6fd4dc5e33a8d993892baba389f3802ec
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 13:10:53 2025 -0400
+
+    fix:updated html formatting to cater to different sections
+
+commit d44fd30b8cf8a09895e86631a5806a9da31bc0db
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 13:06:34 2025 -0400
+
+    feat: updated html in members section
+
+commit f6f24815e2832f7fbb4fab684d74314c8421f6a2
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 12:51:29 2025 -0400
+
+    feat: updated html with member structure
+
+commit 97bd045fcb57983745cfd094845bf72540fe299e
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Oct 15 12:48:33 2025 -0400
+
+    feat: updated html with course structure for sign up
+
+commit 9206e42693e8d9d9cb7076f1480c883dc43fa7b0
+Author: aprapaha <apraba05@gmail.com>
+Date:   Sat Oct 11 21:47:55 2025 -0400
+
+    feat: implemented html formatting for student management
+
+commit 658c2be8c70b667de9f31f8b64c18713f3a34834
+Author: aprapaha <apraba05@gmail.com>
+Date:   Sat Oct 11 21:24:06 2025 -0400
+
+    feat:implemented sign up sheet html
+
+commit 37549ee2102f2dfe7edbaab3522b6e2ec8c8a718
+Author: github-classroom[bot] <66690702+github-classroom[bot]@users.noreply.github.com>
+Date:   Tue Oct 7 16:34:12 2025 +0000
+
+    Initial commit
