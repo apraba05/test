@@ -162,15 +162,18 @@ app.delete('/api/courses/:termCode/:section/members', async (req, res) => {
   
 // /api/signup-sheets
 app.post('/api/signup-sheets', async (req, res) => {
-    const { termCode, section, assignmentName, notBefore, notAfter} = req.body || {};
-    const sheets = await read('signup_sheets.json');
-    const signupSheetID = nextId(sheets, 'signupSheetID');
+  const { termCode, section, assignmentName, notBefore, notAfter} = req.body || {};
 
-    if (!inRange(termCode, 1, 999999) || !inRange(section ?? 1,1,999)) return badReq(res, 'Invalid term code or section');
-    if (!lenLe(assignmentName || '', 100)) return badReq(res, 'Assignment Name is too long');
-    sheets.push({ signupSheetID, termCode, section, assignmentName, notBefore, notAfter });
-    await write('signup_sheets.json', sheets);
-    return ok(res, { signupSheetID });
+  if (new Date(notBefore) >= new Date(notAfter)) {
+      return badReq(res, "notBefore must be earlier than notAfter");
+  }
+
+  const sheets = await read('signup_sheets.json');
+  const signupSheetID = nextId(sheets, 'signupSheetID');
+
+  sheets.push({ signupSheetID, termCode, section, assignmentName, notBefore, notAfter });
+  await write('signup_sheets.json', sheets);
+  return ok(res, { signupSheetID });
 });
 
 app.delete('/api/signup-sheets/:termCode/:section', async (req, res) => {
@@ -343,7 +346,16 @@ app.post("/api/signup", async (req, res) => {
   
       const member = allMembers.find(m => String(m.memberID) === String(memberID));
       if (!member) return res.status(400).json({ ok: false, error: "Member not found" });
-  
+      
+      // get the sheet to know which course it belongs to
+      const sheets = await read("signup_sheets.json");
+      const sheet = sheets.find(s => Number(s.signupSheetID) === Number(slot.signupSheetID));
+
+      if (!sheet) return badReq(res, "Associated signup sheet not found");
+
+      if (member.termCode !== sheet.termCode || member.section !== sheet.section) {
+          return badReq(res, "You are not enrolled in this course");
+      }
       const duplicate = allSignups.find(
         s => String(s.memberID) === String(memberID) && Number(s.slotID) === Number(slotID)
       );
