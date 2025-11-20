@@ -4,23 +4,19 @@ import { useAuth } from "../../auth/AuthContext";
 
 export default function MySlots() {
   const { user } = useAuth();
-  const [mySlots, setMySlots] = useState([]);
+  const [slots, setSlots] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // --------------------------
-  // Load all slots student is signed up for
-  // --------------------------
   async function loadMySlots() {
     if (!user?.memberID) return;
 
     setLoading(true);
     try {
       const res = await api.get(`/members/${user.memberID}/slots`);
-      console.log("Loaded my slots:", res.data);
-      setMySlots(res.data.data || []);
+      setSlots(res.data.data || []);
     } catch (err) {
-      console.error("Error loading student slots:", err);
-      setMySlots([]);
+      console.error("Error loading my slots:", err);
+      setSlots([]);
     } finally {
       setLoading(false);
     }
@@ -30,30 +26,24 @@ export default function MySlots() {
     loadMySlots();
   }, [user?.memberID]);
 
-  // --------------------------
-  // Cancel Signup
-  // --------------------------
   async function cancelSignup(slotID) {
-    if (!window.confirm("Are you sure you want to cancel this signup?")) return;
+    if (!window.confirm("Are you sure you want to cancel this signup?")) {
+      return;
+    }
 
     try {
-      await api.delete(`/slots/${slotID}/signup`, {
-        data: { memberID: user.memberID },
-      });
+      // Use the self-cancel route: enforces 2h cutoff in backend
+      await api.delete(`/slots/${slotID}/signups/${user.memberID}`);
       alert("Signup cancelled.");
       await loadMySlots();
     } catch (err) {
-      console.error("Error cancelling signup:", err);
-      alert(
-        "Error cancelling signup: " +
-          (err.response?.data?.error || err.message)
-      );
+      const msg =
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        err.message;
+      alert("Error cancelling signup: " + msg);
     }
   }
-
-  // --------------------------
-  // UI Render
-  // --------------------------
 
   return (
     <div>
@@ -61,48 +51,35 @@ export default function MySlots() {
 
       {loading ? (
         <p>Loading…</p>
-      ) : mySlots.length === 0 ? (
+      ) : slots.length === 0 ? (
         <p>You are not signed up for any slots.</p>
       ) : (
         <table
           border="1"
-          cellPadding="5"
-          style={{
-            width: "100%",
-            borderCollapse: "collapse",
-            marginTop: "10px",
-          }}
+          cellPadding="8"
+          style={{ width: "100%", borderCollapse: "collapse" }}
         >
           <thead style={{ backgroundColor: "#f2f2f2" }}>
             <tr>
               <th>Slot ID</th>
-              <th>Sheet ID</th>
-              <th>Start Time</th>
-              <th>Duration</th>
+              <th>Signup Sheet ID</th>
+              <th>Start</th>
+              <th>Duration (mins)</th>
+              <th>Max Members</th>
               <th></th>
             </tr>
           </thead>
-
           <tbody>
-            {mySlots.map((slot) => (
+            {slots.map((slot) => (
               <tr key={slot.slotID}>
                 <td>{slot.slotID}</td>
                 <td>{slot.signupSheetID}</td>
                 <td>{slot.start}</td>
-                <td>{slot.slotDuration} mins</td>
+                <td>{slot.slotDuration}</td>
+                <td>{slot.maxMembers}</td>
                 <td>
-                  <button
-                    style={{
-                      padding: "4px 8px",
-                      backgroundColor: "#d9534f",
-                      color: "white",
-                      border: "1px solid #d9534f",
-                      borderRadius: "4px",
-                      cursor: "pointer",
-                    }}
-                    onClick={() => cancelSignup(slot.slotID)}
-                  >
-                    Cancel
+                  <button onClick={() => cancelSignup(slot.slotID)}>
+                    Cancel Signup
                   </button>
                 </td>
               </tr>
