@@ -82,7 +82,7 @@ export default function TADashboard() {
       const res = await api.get(
         `/signup-sheets/${user.termCode}/${user.section}`
       );
-      console.log("Loaded sheets:", res.data); // debug
+      console.log("Loaded sheets:", res.data);
       setSheets(res.data.data || []);
     } catch (err) {
       console.error("Error loading sheets:", err);
@@ -130,7 +130,7 @@ export default function TADashboard() {
       console.log("Created sheet:", res.data);
       alert("Signup sheet created.");
       setNewSheet({ assignmentName: "", notBefore: "", notAfter: "" });
-      await loadSheets(); // 🔴 IMPORTANT: refresh UI from backend
+      await loadSheets();
     } catch (err) {
       console.error("Error creating sheet:", err);
       alert(
@@ -140,7 +140,7 @@ export default function TADashboard() {
     }
   }
 
-  // ---------- LOAD SLOTS FOR SHEET ----------
+  // ---------- LOAD SLOTS FOR SHEET + auto-select "current" slot ----------
   async function loadSlotsForSheet(sheet) {
     setSelectedSheet(sheet);
     setSelectedSlot(null);
@@ -150,7 +150,33 @@ export default function TADashboard() {
     try {
       const res = await api.get(`/signup-sheets/${sheet.signupSheetID}/slots`);
       console.log("Loaded slots:", res.data);
-      setSlots(res.data.data || []);
+      const loaded = res.data.data || [];
+      setSlots(loaded);
+
+      if (loaded.length > 0) {
+        // Auto-select "current" slot based on time, otherwise first slot
+        const now = new Date();
+        let candidate = null;
+
+        for (const slot of loaded) {
+          if (!slot.start || !slot.slotDuration) continue;
+          const start = new Date(slot.start);
+          if (isNaN(start.getTime())) continue;
+          const end = new Date(
+            start.getTime() + Number(slot.slotDuration || 0) * 60000
+          );
+          if (now >= start && now <= end) {
+            candidate = slot;
+            break;
+          }
+        }
+
+        if (!candidate) {
+          candidate = loaded[0];
+        }
+
+        await loadMembersForSlot(candidate);
+      }
     } catch (err) {
       console.error("Error loading slots:", err);
       setSlots([]);
@@ -173,6 +199,37 @@ export default function TADashboard() {
     } finally {
       setLoadingMembers(false);
     }
+  }
+
+  // ---------- PREVIOUS / NEXT SLOT NAVIGATION ----------
+  async function goToPreviousSlot() {
+    if (!selectedSheet || slots.length === 0) return;
+
+    if (!selectedSlot) {
+      await loadMembersForSlot(slots[0]);
+      return;
+    }
+
+    const idx = slots.findIndex(
+      (s) => s.slotID === selectedSlot.slotID
+    );
+    if (idx <= 0) return;
+    await loadMembersForSlot(slots[idx - 1]);
+  }
+
+  async function goToNextSlot() {
+    if (!selectedSheet || slots.length === 0) return;
+
+    if (!selectedSlot) {
+      await loadMembersForSlot(slots[0]);
+      return;
+    }
+
+    const idx = slots.findIndex(
+      (s) => s.slotID === selectedSlot.slotID
+    );
+    if (idx === -1 || idx >= slots.length - 1) return;
+    await loadMembersForSlot(slots[idx + 1]);
   }
 
   // ---------- ADD SLOTS ----------
@@ -204,8 +261,13 @@ export default function TADashboard() {
       );
       console.log("Added slots:", res.data);
       alert("Slots added.");
-      setAddSlot({ start: "", slotDuration: "", numSlots: "", maxMembers: "" });
-      await loadSlotsForSheet(selectedSheet); // refresh
+      setAddSlot({
+        start: "",
+        slotDuration: "",
+        numSlots: "",
+        maxMembers: "",
+      });
+      await loadSlotsForSheet(selectedSheet);
     } catch (err) {
       console.error("Error adding slots:", err);
       alert(
@@ -250,7 +312,12 @@ export default function TADashboard() {
       const res = await api.patch(`/slots/${slotID}`, body);
       console.log("Updated slot:", res.data);
       alert("Slot updated.");
-      setEditSlot({ slotID: null, start: "", slotDuration: "", maxMembers: "" });
+      setEditSlot({
+        slotID: null,
+        start: "",
+        slotDuration: "",
+        maxMembers: "",
+      });
       if (selectedSheet) await loadSlotsForSheet(selectedSheet);
     } catch (err) {
       console.error("Error updating slot:", err);
@@ -278,14 +345,31 @@ export default function TADashboard() {
     }
   }
 
-  // ---------- GRADE STUDENT ----------
+  // ---------- GRADE STUDENT (require comment on change) ----------
   async function gradeStudent(member) {
     if (!selectedSheet) {
       alert("No signup sheet selected.");
       return;
     }
+
+    // Load existing grade (if any)
+    let priorGrade = null;
+    try {
+      const res = await api.get(
+        `/grades?memberID=${member.memberID}&signupSheetID=${selectedSheet.signupSheetID}`
+      );
+      const arr = res.data.data || [];
+      if (arr.length > 0) {
+        priorGrade = arr[0].grade;
+      }
+    } catch (err) {
+      console.error("Error loading existing grade:", err);
+    }
+
+    const initial = priorGrade != null ? String(priorGrade) : "";
     const gradeStr = prompt(
-      `Enter grade for ${member.firstName} ${member.lastName} (0–999):`
+      `Enter grade for ${member.firstName} ${member.lastName} (0–999):`,
+      initial
     );
     if (gradeStr == null) return;
 
@@ -295,7 +379,21 @@ export default function TADashboard() {
       return;
     }
 
-    const comment = prompt("Optional comment:") || "";
+    let commentPromptText;
+    if (priorGrade != null && grade !== priorGrade) {
+      commentPromptText =
+        "Grade changed – please enter a comment (required):";
+    } else {
+      commentPromptText = "Optional comment (leave blank to skip):";
+    }
+
+    let comment = prompt(commentPromptText) || "";
+    comment = comment.trim();
+
+    if (priorGrade != null && grade !== priorGrade && !comment) {
+      alert("A comment is required when changing a grade.");
+      return;
+    }
 
     try {
       const res = await api.post("/grades", {
@@ -310,6 +408,49 @@ export default function TADashboard() {
       console.error("Error saving grade:", err);
       alert(
         "Error saving grade: " +
+          (err.response?.data?.error || err.message)
+      );
+    }
+  }
+
+  // ---------- SHOW GRADE HISTORY ----------
+  async function showGradeHistory(member) {
+    if (!selectedSheet) {
+      alert("No signup sheet selected.");
+      return;
+    }
+
+    try {
+      const res = await api.get(
+        `/grades?memberID=${member.memberID}&signupSheetID=${selectedSheet.signupSheetID}`
+      );
+      const arr = res.data.data || [];
+      if (arr.length === 0) {
+        alert(
+          `No grades recorded yet for ${member.firstName} ${member.lastName}.`
+        );
+        return;
+      }
+
+      const rec = arr[0];
+      let msg = `Grade history for ${member.firstName} ${member.lastName} on "${selectedSheet.assignmentName}"\n\n`;
+      msg += `Current grade: ${rec.grade}\n\n`;
+
+      if (Array.isArray(rec.comments) && rec.comments.length > 0) {
+        msg += "Comments:\n";
+        for (const c of rec.comments) {
+          const ts = new Date(c.ts).toLocaleString();
+          msg += `- [${ts}] ${c.text}\n`;
+        }
+      } else {
+        msg += "No comments recorded.";
+      }
+
+      alert(msg);
+    } catch (err) {
+      console.error("Error loading grade history:", err);
+      alert(
+        "Error loading grade history: " +
           (err.response?.data?.error || err.message)
       );
     }
@@ -495,51 +636,73 @@ export default function TADashboard() {
               ) : slots.length === 0 ? (
                 <p>No slots for this sheet yet.</p>
               ) : (
-                <table
-                  border="1"
-                  cellPadding="4"
-                  style={{ width: "100%", fontSize: "13px" }}
-                >
-                  <thead>
-                    <tr>
-                      <th>ID</th>
-                      <th>Start</th>
-                      <th>Duration</th>
-                      <th>Max</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {slots.map((slot) => (
-                      <tr key={slot.slotID}>
-                        <td>{slot.slotID}</td>
-                        <td>{slot.start}</td>
-                        <td>{slot.slotDuration}</td>
-                        <td>{slot.maxMembers}</td>
-                        <td>
-                          <button
-                            style={smallButtonStyle}
-                            onClick={() => loadMembersForSlot(slot)}
-                          >
-                            Students
-                          </button>
-                          <button
-                            style={smallButtonStyle}
-                            onClick={() => startEditSlot(slot)}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            style={smallButtonStyle}
-                            onClick={() => handleDeleteSlot(slot)}
-                          >
-                            Delete
-                          </button>
-                        </td>
+                <>
+                  <table
+                    border="1"
+                    cellPadding="4"
+                    style={{ width: "100%", fontSize: "13px" }}
+                  >
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Start</th>
+                        <th>Duration</th>
+                        <th>Max</th>
+                        <th></th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {slots.map((slot) => (
+                        <tr
+                          key={slot.slotID}
+                          style={
+                            selectedSlot &&
+                            selectedSlot.slotID === slot.slotID
+                              ? { backgroundColor: "#e6f2ff" }
+                              : undefined
+                          }
+                        >
+                          <td>{slot.slotID}</td>
+                          <td>{slot.start}</td>
+                          <td>{slot.slotDuration}</td>
+                          <td>{slot.maxMembers}</td>
+                          <td>
+                            <button
+                              style={smallButtonStyle}
+                              onClick={() => loadMembersForSlot(slot)}
+                            >
+                              Students
+                            </button>
+                            <button
+                              style={smallButtonStyle}
+                              onClick={() => startEditSlot(slot)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              style={smallButtonStyle}
+                              onClick={() => handleDeleteSlot(slot)}
+                            >
+                              Delete
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  <div style={{ marginTop: "8px" }}>
+                    <button
+                      style={smallButtonStyle}
+                      onClick={goToPreviousSlot}
+                    >
+                      Previous Slot
+                    </button>
+                    <button style={smallButtonStyle} onClick={goToNextSlot}>
+                      Next Slot
+                    </button>
+                  </div>
+                </>
               )}
 
               {editSlot.slotID && (
@@ -645,6 +808,12 @@ export default function TADashboard() {
                             onClick={() => gradeStudent(m)}
                           >
                             Grade
+                          </button>
+                          <button
+                            style={smallButtonStyle}
+                            onClick={() => showGradeHistory(m)}
+                          >
+                            History
                           </button>
                         </td>
                       </tr>

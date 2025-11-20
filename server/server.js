@@ -717,4 +717,77 @@ app.post("/api/members/:id/reset-password", async (req, res) => {
   return ok(res, {});
 });
 
+app.post('/api/courses/:termCode/:section/upload', async (req, res) => {
+  const termCode = Number(req.params.termCode);
+  const section = Number(req.params.section);
+  const { csv } = req.body || {};
+
+  if (!termCode || !section) {
+    return badReq(res, 'Invalid termCode/section');
+  }
+
+  if (!csv || typeof csv !== 'string') {
+    return badReq(res, 'csv string is required');
+  }
+
+  // Basic CSV parsing: expect header line + lines like:
+  // memberID,firstName,lastName,role
+  const lines = csv.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (lines.length <= 1) {
+    return badReq(res, 'CSV must include a header and at least one data row');
+  }
+
+  const header = lines[0].split(',').map(h => h.trim().toLowerCase());
+  const idxMemberID  = header.indexOf('memberid');
+  const idxFirstName = header.indexOf('firstname');
+  const idxLastName  = header.indexOf('lastname');
+  const idxRole      = header.indexOf('role');
+
+  if (idxMemberID === -1) {
+    return badReq(res, 'CSV must include memberID column');
+  }
+
+  let members = await read('members.json');
+  members = Array.isArray(members) ? members : [];
+
+  let imported = 0;
+
+  for (let i = 1; i < lines.length; i++) {
+    const row = lines[i];
+    const cols = row.split(',').map(c => c.trim());
+    if (!cols[idxMemberID]) continue;
+
+    const memberID = String(cols[idxMemberID]);
+    const firstName = idxFirstName !== -1 ? cols[idxFirstName] || 'Unknown' : 'Unknown';
+    const lastName  = idxLastName  !== -1 ? cols[idxLastName]  || 'Unknown' : 'Unknown';
+    const roleRaw   = idxRole      !== -1 ? cols[idxRole]      || 'student' : 'student';
+    const role      = ['student','ta','admin'].includes(roleRaw) ? roleRaw : 'student';
+
+    let m = members.find(m => String(m.memberID) === memberID);
+    if (!m) {
+      m = {
+        memberID,
+        username: memberID,
+        firstName,
+        lastName,
+        role,
+        passwordHash: null,
+        termCode,
+        section,
+        mustChangePassword: false,
+      };
+      members.push(m);
+      imported++;
+    } else {
+      // Update their course association
+      m.termCode = termCode;
+      m.section = section;
+      imported++;
+    }
+  }
+
+  await write('members.json', members);
+  return ok(res, { imported });
+});
+
   
