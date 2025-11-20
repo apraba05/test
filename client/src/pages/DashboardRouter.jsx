@@ -1,7 +1,7 @@
 import { useAuth } from "../auth/AuthContext";
-import TADashboard from "../dashboards/TADashboard";
-import StudentDashboard from "../dashboards/StudentDashboard";
-import AdminDashboard from "../dashboards/AdminDashboard";
+import TADashboard from "../dashboards/ta/TADashboard";
+import StudentDashboard from "../dashboards/student/StudentDashboard";
+import AdminDashboard from "../dashboards/admin/AdminDashboard";
 
 export default function DashboardRouter() {
   const { user } = useAuth();
