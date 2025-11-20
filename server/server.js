@@ -1,11 +1,18 @@
 const express = require('express');
 const fs = require('fs').promises;
 const path = require('path');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 const app = express();
 const dataDir = path.join(__dirname, '..','server','data');
 const file = (name) => path.join(dataDir, name);
 
+const JWT_SECRET = process.env.JWT_SECRET || 'change_this_secret_key';
+const JWT_EXPIRES_IN = '8h';
+
 app.use(express.json());
+const cors = require('cors');
+app.use(cors());
 app.use(express.static(path.join(__dirname, '..', 'client')));
 
 async function ensureFiles() {
@@ -37,6 +44,67 @@ function badReq(res, msg) {
 }
 
 const ok = (res,data) => res.json({ ok: true, data });
+
+async function loadMembers(){
+  const members = await read('members.json');
+  return Array.isArray(members) ? members : [];
+}
+
+async function saveMembers(members){
+  await write('members.json', members);
+}
+
+async function findMemberByUsername(username) {
+  const members = await loadMembers();
+  const uname = String(username || '').toLowerCase();
+  return members.find(m => String(m.username || '').toLowerCase() === uname);
+}
+
+function makeTokenPayload(member) {
+  return {
+      memberID: member.memberID,
+      firstName: member.firstName,
+      lastName: member.lastName,
+      role: member.role,
+      termCode: member.termCode,
+      section: member.section,
+      mustChangePassword: !!member.mustChangePassword,
+  };
+}
+
+function signToken(member){
+  const payload = makeTokenPayload(member);
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+}
+
+function authRequired(req,res,next) {
+  const auth = req.headers.authorization || '';
+  if(!auth.startsWith('Bearer ')){
+      return res.status(401).json({ ok:false, error:'Missing or invalid Authorization header' });
+  }
+  const token = auth.slice('Bearer '.length);
+  try {
+      const payload = jwt.verify(token, JWT_SECRET);
+      req.member = payload;
+      next();
+  } catch(err) {
+      return res.status(401).json({ ok:false, error:'Invalid or expired token' });
+  }
+}
+
+function requireRole(...roles) {
+  return (req, res, next) => {
+      if (!req.member || !roles.includes(req.member.role)) {
+          return res.status(403).json({ ok: false, error: 'Forbidden: insufficient privileges' });
+      }
+      next();
+  };
+}
+
+
+
+
+
 
 app.post('/api/slots/:slotID', async (req, res) => {
     const slotID = Number(req.params.slotID);
@@ -429,6 +497,75 @@ ensureFiles().then(() => {
     app.listen(PORT, () => {
         console.log(`Server listening on port ${PORT}`);
     });
+});
+
+// POST /api/login  { username, password }
+app.post('/api/login', async (req, res) => {
+  const { username, password } = req.body || {};
+  if (!username || !password) {
+    return badReq(res, 'username and password are required');
+  }
+
+  try {
+    const user = await findMemberByUsername(username);
+    if (!user || !user.passwordHash) {
+      return badReq(res, 'Invalid username or password');
+    }
+
+    const okPw = await bcrypt.compare(password, user.passwordHash);
+    if (!okPw) {
+      return badReq(res, 'Invalid username or password');
+    }
+
+    const token = signToken(user);
+    return ok(res, {
+      token,
+      user: makeTokenPayload(user),
+    });
+  } catch (err) {
+    console.error('Login error:', err);
+    return res.status(500).json({ ok: false, error: 'Login failed' });
+  }
+});
+
+app.get('/api/me', authRequired, (req, res) => {
+  return ok(res, { user: req.member });
+});
+
+app.post('/api/change-password', authRequired, async (req, res) => {
+  const { newPassword, oldPassword } = req.body || {};
+  if (!newPassword || String(newPassword).length < 6) {
+    return badReq(res, 'New password must be at least 6 characters');
+  }
+
+  try {
+    const members = await loadMembers();
+    const idx = members.findIndex(
+      m => String(m.memberID) === String(req.member.memberID)
+    );
+    if (idx === -1) return badReq(res, 'User not found');
+
+    const user = members[idx];
+
+    // If not first-time change and we have a hash, verify old password
+    if (!user.mustChangePassword && user.passwordHash) {
+      const okPw = await bcrypt.compare(String(oldPassword || ''), user.passwordHash);
+      if (!okPw) return badReq(res, 'Old password is incorrect');
+    }
+
+    const hash = await bcrypt.hash(String(newPassword), 10);
+    user.passwordHash = hash;
+    user.mustChangePassword = false;
+
+    members[idx] = user;
+    await saveMembers(members);
+
+    const token = signToken(user); // issue fresh token with updated flag
+    return ok(res, { token, user: makeTokenPayload(user) });
+  } catch (err) {
+    console.error('Change-password error:', err);
+    return res.status(500).json({ ok: false, error: 'Could not change password' });
+  }
 });
 
 app.get('/api/slots', async (req, res) => {
