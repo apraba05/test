@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "../../api/http";
+import CoursesPanel from "../admin/CoursesPanel";
 
 export default function AdminDashboard() {
   const [users, setUsers] = useState([]);

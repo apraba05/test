@@ -8,122 +8,148 @@ export default function CoursesPanel() {
   const [newCourse, setNewCourse] = useState({
     termCode: "",
     section: "",
-    name: ""
+    courseName: ""
   });
 
   const [selectedCourse, setSelectedCourse] = useState(null);
   const [members, setMembers] = useState([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
+  const [csvText, setCsvText] = useState("");
 
-  const [uploadFile, setUploadFile] = useState(null);
-
-  // ---------------- Load courses ----------------
+  // ---------- Load all courses ----------
   async function loadCourses() {
     setLoading(true);
     try {
       const res = await api.get("/courses");
-      setCourses(res.data.data || res.data);
+      // backend uses ok(res, courses) => { ok:true, data:[...courses] }
+      setCourses(res.data.data || []);
     } catch (err) {
       console.error("Error loading courses:", err);
+      setCourses([]);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }
 
   useEffect(() => {
     loadCourses();
   }, []);
 
-  // ---------------- Create course ----------------
+  // ---------- Create course ----------
   async function createCourse(e) {
     e.preventDefault();
+    const { termCode, section, courseName } = newCourse;
     try {
-      const res = await api.post("/courses", newCourse);
+      await api.post("/courses", {
+        termCode: Number(termCode),
+        section: Number(section),
+        courseName
+      });
       alert("Course created.");
-      setNewCourse({ termCode: "", section: "", name: "" });
-      loadCourses();
+      setNewCourse({ termCode: "", section: "", courseName: "" });
+      await loadCourses();
     } catch (err) {
       alert("Error creating course: " + (err.response?.data?.error || err.message));
     }
   }
 
-  // ---------------- Delete course ----------------
+  // ---------- Delete course ----------
   async function deleteCourse(c) {
     if (!window.confirm("Delete this course?")) return;
     try {
-      await api.delete(`/courses/${c.courseID}`);
-      alert("Deleted.");
-      loadCourses();
+      await api.delete(`/courses/${c.termCode}/${c.section}`);
+      alert("Course deleted.");
+      if (
+        selectedCourse &&
+        selectedCourse.termCode === c.termCode &&
+        selectedCourse.section === c.section
+      ) {
+        setSelectedCourse(null);
+        setMembers([]);
+      }
+      await loadCourses();
     } catch (err) {
-      alert("Error: " + (err.response?.data?.error || err.message));
+      alert("Error deleting course: " + (err.response?.data?.error || err.message));
     }
   }
 
-  // ---------------- Select course ----------------
+  // ---------- Select course ----------
   async function selectCourse(c) {
     setSelectedCourse(c);
     await loadMembers(c);
   }
 
-  // ---------------- Load course members ----------------
+  // ---------- Load members for a course ----------
   async function loadMembers(course) {
     setLoadingMembers(true);
     try {
-      const res = await api.get(`/courses/${course.courseID}`);
-      setMembers(res.data.data.members || []);
+      const res = await api.get(
+        `/courses/${course.termCode}/${course.section}`
+      );
+      // backend returns ok(res, filteredMembers)
+      setMembers(res.data.data || []);
     } catch (err) {
       console.error("Error loading members:", err);
+      setMembers([]);
+    } finally {
+      setLoadingMembers(false);
     }
-    setLoadingMembers(false);
   }
 
-  // ---------------- Remove member ----------------
+  // ---------- Remove single member from course ----------
   async function removeMember(memberID) {
     if (!selectedCourse) return;
-    if (!window.confirm("Remove member from course?")) return;
+    if (!window.confirm("Remove this member from the course?")) return;
 
     try {
-      await api.delete(`/courses/${selectedCourse.courseID}/members/${memberID}`);
+      await api.delete(
+        `/courses/${selectedCourse.termCode}/${selectedCourse.section}/members`,
+        {
+          data: { memberIDs: [memberID] },
+        }
+      );
       await loadMembers(selectedCourse);
     } catch (err) {
       alert("Error removing member: " + (err.response?.data?.error || err.message));
     }
   }
 
-  // ---------------- CSV Upload ----------------
+  // ---------- Upload CSV (text area) ----------
   async function uploadCsv(e) {
     e.preventDefault();
-    if (!uploadFile || !selectedCourse) {
-      alert("Select a course and choose a CSV file.");
+    if (!selectedCourse) {
+      alert("Select a course first.");
+      return;
+    }
+    if (!csvText.trim()) {
+      alert("Paste some CSV text first.");
       return;
     }
 
-    const formData = new FormData();
-    formData.append("file", uploadFile);
-
     try {
       const res = await api.post(
-        `/courses/${selectedCourse.courseID}/upload`,
-        formData,
-        {
-          headers: { "Content-Type": "multipart/form-data" }
-        }
+        `/courses/${selectedCourse.termCode}/${selectedCourse.section}/upload`,
+        { csv: csvText }
       );
-      alert("CSV uploaded. Added: " + res.data.data.added);
+      alert(`CSV imported. Rows processed: ${res.data.data.imported}`);
+      setCsvText("");
       await loadMembers(selectedCourse);
     } catch (err) {
-      alert("Upload failed: " + (err.response?.data?.error || err.message));
+      alert("CSV upload failed: " + (err.response?.data?.error || err.message));
     }
   }
 
-  // ---------------- RENDER ----------------
-
+  // ---------- Render ----------
   return (
     <div style={{ padding: "20px" }}>
       <h2>Courses</h2>
 
       {/* Create course */}
       <h3>Create Course</h3>
-      <form onSubmit={createCourse} style={{ display: "flex", gap: "8px" }}>
+      <form
+        onSubmit={createCourse}
+        style={{ display: "flex", gap: "6px", marginBottom: "10px" }}
+      >
         <input
           type="number"
           placeholder="TermCode"
@@ -145,25 +171,27 @@ export default function CoursesPanel() {
         <input
           type="text"
           placeholder="Course Name"
-          value={newCourse.name}
+          value={newCourse.courseName}
           onChange={(e) =>
-            setNewCourse({ ...newCourse, name: e.target.value })
+            setNewCourse({ ...newCourse, courseName: e.target.value })
           }
           required
         />
         <button>Create</button>
       </form>
 
-      {/* Existing courses list */}
-      <h3 style={{ marginTop: "20px" }}>Existing Courses</h3>
-
+      {/* Existing courses */}
+      <h3>Existing Courses</h3>
       {loading ? (
         <p>Loading…</p>
+      ) : courses.length === 0 ? (
+        <p>No courses defined yet.</p>
       ) : (
         <table border="1" cellPadding="4" style={{ width: "100%" }}>
           <thead>
             <tr>
-              <th>CourseID</th>
+              <th>Term</th>
+              <th>Section</th>
               <th>Name</th>
               <th>Members</th>
               <th></th>
@@ -171,10 +199,11 @@ export default function CoursesPanel() {
           </thead>
           <tbody>
             {courses.map((c) => (
-              <tr key={c.courseID}>
-                <td>{c.courseID}</td>
-                <td>{c.name}</td>
-                <td>{c.members.length}</td>
+              <tr key={`${c.termCode}-${c.section}`}>
+                <td>{c.termCode}</td>
+                <td>{c.section}</td>
+                <td>{c.courseName}</td>
+                <td>{c.membersCount ?? "-"}</td>
                 <td>
                   <button onClick={() => selectCourse(c)}>Edit</button>{" "}
                   <button onClick={() => deleteCourse(c)}>Delete</button>
@@ -185,25 +214,38 @@ export default function CoursesPanel() {
         </table>
       )}
 
-      {/* COURSE DETAILS + CSV UPLOAD */}
+      {/* Course details & CSV */}
       {selectedCourse && (
-        <div style={{ marginTop: "25px" }}>
-          <h3>Editing: {selectedCourse.courseID}</h3>
+        <div style={{ marginTop: "20px" }}>
+          <h3>
+            Editing Course: {selectedCourse.termCode}-{selectedCourse.section} (
+            {selectedCourse.courseName})
+          </h3>
 
-          <h4>Upload CSV</h4>
+          {/* CSV upload */}
+          <h4>Upload Members via CSV</h4>
+          <p style={{ fontSize: "12px", marginBottom: "4px" }}>
+            Expected header: <code>memberID,firstName,lastName,role</code>
+          </p>
           <form onSubmit={uploadCsv}>
-            <input
-              type="file"
-              accept=".csv"
-              onChange={(e) => setUploadFile(e.target.files[0])}
+            <textarea
+              rows={6}
+              style={{ width: "100%", marginBottom: "8px" }}
+              placeholder={`memberID,firstName,lastName,role
+251341572,Ashan,Prapaharan,student
+251341573,Other,Class,student`}
+              value={csvText}
+              onChange={(e) => setCsvText(e.target.value)}
             />
-            <button style={{ marginLeft: "10px" }}>Upload</button>
+            <button>Upload CSV</button>
           </form>
 
-          <h4 style={{ marginTop: "20px" }}>Members</h4>
-
+          {/* Members table */}
+          <h4 style={{ marginTop: "16px" }}>Members in this Course</h4>
           {loadingMembers ? (
             <p>Loading…</p>
+          ) : members.length === 0 ? (
+            <p>No members currently in this course.</p>
           ) : (
             <table border="1" cellPadding="4" style={{ width: "100%" }}>
               <thead>
