@@ -215,7 +215,27 @@ function buildFriendlyMessage(action, inputs = {}, server = {}) {
   • Grade: ${inputs.grade}${changed ? ` (was ${prior})` : ""}
   • Comment: ${inputs.comment ? `"${inputs.comment}"` : "—"}`;
       }
-  
+
+      case "grade:view": {
+        const list = server?.data ?? server ?? [];
+        if (!Array.isArray(list) || list.length === 0) {
+            return `📄 No grades found.`;
+        }
+    
+        let out = `🎓 Grades\n`;
+        list.forEach(g => {
+            out += `• Sheet ID: ${g.signupSheetID}\n  Grade: ${g.grade}\n`;
+            if (Array.isArray(g.comments) && g.comments.length > 0) {
+                out += `  Comments:\n`;
+                g.comments.forEach(c => {
+                    out += `    - ${c.text} (${c.ts})\n`;
+                });
+            }
+            out += `\n`;
+        });
+    
+        return out;
+    }
       default:
         return `✅ Done!`;
     }
@@ -573,5 +593,49 @@ document.querySelector("#gradeMemberSection #submitGradeButton").addEventListene
   
     const data = await callAPI(`/grades`, "POST", body);
     friendlyAlertFromResponse("grade:upsert", body, data);
+});
+
+document.getElementById("viewGradesButton").addEventListener("click", async () => {
+  const memberID = document.getElementById("viewMemberId").value.trim();
+  const output = document.getElementById("viewGradesResult");
+
+  if (!memberID) {
+      alert("Please enter a Member ID.");
+      return;
+  }
+
+  const res = await callAPI(`/grades?memberID=${encodeURIComponent(memberID)}`);
+
+  // Match the friendly popup style for consistency
+  if (!res || res.error) {
+      friendlyAlertFromResponse("grade:view", { memberID }, res);
+      return;
+  }
+
+  const list = res.data ?? res;
+
+  if (!Array.isArray(list) || list.length === 0) {
+      friendlyAlertFromResponse("grade:view", { memberID }, { error: "No grades found." });
+      return;
+  }
+
+  // Build user-friendly display message
+  let msg = `🎓 Grades for Member ${memberID}\n\n`;
+
+  list.forEach(g => {
+      msg += `• Sheet ID: ${g.signupSheetID}\n  Grade: ${g.grade}\n`;
+
+      if (Array.isArray(g.comments) && g.comments.length > 0) {
+          msg += `  Comments:\n`;
+          g.comments.forEach(c => {
+              msg += `    - ${c.text} (${c.ts})\n`;
+          });
+      }
+
+      msg += "\n";
+  });
+
+  // Render using your existing modal popup system
+  friendlyAlertFromResponse("grade:view", { memberID }, list);
 });
   

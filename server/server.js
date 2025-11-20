@@ -459,4 +459,21 @@ app.delete('/api/slots/:slotID/signups/:memberID', async (req, res) => {
     await write('signups.json', kept);
     return ok(res, { deleted: true, removed: before - kept.length });
   });
+
+  // View grades for a member (optionally filtered by signupSheetID)
+app.get('/api/grades', async (req, res) => {
+  const { memberID, signupSheetID } = req.query || {};
+  const grades = await read('grades.json');
+
+  let filtered = grades;
+
+  if (memberID) {
+      filtered = filtered.filter(g => g.memberID === String(memberID));
+  }
+  if (signupSheetID) {
+      filtered = filtered.filter(g => g.signupSheetID === Number(signupSheetID));
+  }
+
+  return ok(res, filtered);
+});
   
