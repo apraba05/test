@@ -1,8 +1,153 @@
+import { useEffect, useState } from "react";
+import api from "../../api/http";
+
 export default function AdminDashboard() {
-    return (
-      <div>
-        <h2>Admin Dashboard</h2>
-        <p>Coming soon...</p>
-      </div>
-    );
+  const [users, setUsers] = useState([]);
+  const [form, setForm] = useState({
+    username: "",
+    password: "",
+    firstName: "",
+    lastName: "",
+    role: "student",
+    termCode: "",
+    section: ""
+  });
+
+  async function loadUsers() {
+    const res = await api.get("/members");
+    setUsers(res.data.data);
   }
+
+  useEffect(() => {
+    loadUsers();
+  }, []);
+
+  async function createUser(e) {
+    e.preventDefault();
+
+    try {
+      await api.post("/members", form);
+      alert("User created!");
+      setForm({
+        username: "",
+        password: "",
+        firstName: "",
+        lastName: "",
+        role: "student",
+        termCode: "",
+        section: ""
+      });
+      loadUsers();
+    } catch (err) {
+      alert("Error: " + err.response?.data?.error);
+    }
+  }
+
+  async function deleteUser(memberID) {
+    if (!confirm("Delete this user?")) return;
+    await api.delete(`/members/${memberID}`);
+    loadUsers();
+  }
+
+  async function resetPassword(memberID) {
+    const newPw = prompt("Enter new password:");
+    if (!newPw) return;
+
+    await api.post(`/members/${memberID}/reset-password`, {
+      password: newPw
+    });
+    alert("Password reset!");
+  }
+
+  return (
+    <div>
+      <h1>Admin Dashboard</h1>
+
+      <h2>Create User</h2>
+      <form onSubmit={createUser} style={{ padding: "20px", border: "1px solid #ccc" }}>
+        <input
+          placeholder="Username"
+          value={form.username}
+          onChange={e => setForm({ ...form, username: e.target.value })}
+          required
+        />
+        <input
+          placeholder="Password"
+          value={form.password}
+          onChange={e => setForm({ ...form, password: e.target.value })}
+          required
+        />
+        <input
+          placeholder="First Name"
+          value={form.firstName}
+          onChange={e => setForm({ ...form, firstName: e.target.value })}
+          required
+        />
+        <input
+          placeholder="Last Name"
+          value={form.lastName}
+          onChange={e => setForm({ ...form, lastName: e.target.value })}
+          required
+        />
+        <select
+          value={form.role}
+          onChange={e => setForm({ ...form, role: e.target.value })}
+        >
+          <option value="student">Student</option>
+          <option value="ta">TA</option>
+          <option value="admin">Admin</option>
+        </select>
+
+        {(form.role !== "admin") && (
+          <>
+            <input
+              placeholder="Term Code"
+              value={form.termCode}
+              onChange={e => setForm({ ...form, termCode: e.target.value })}
+              required
+            />
+            <input
+              placeholder="Section"
+              value={form.section}
+              onChange={e => setForm({ ...form, section: e.target.value })}
+              required
+            />
+          </>
+        )}
+
+        <button type="submit">Create User</button>
+      </form>
+
+      <h2>All Users</h2>
+      <table border="1" cellPadding="8">
+        <thead>
+          <tr>
+            <th>Username</th>
+            <th>Name</th>
+            <th>Role</th>
+            <th>Term</th>
+            <th>Section</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {users.map(u => (
+            <tr key={u.memberID}>
+              <td>{u.username}</td>
+              <td>{u.firstName} {u.lastName}</td>
+              <td>{u.role}</td>
+              <td>{u.termCode || "-"}</td>
+              <td>{u.section || "-"}</td>
+              <td>
+                <button onClick={() => resetPassword(u.memberID)}>Reset PW</button>
+                <button onClick={() => deleteUser(u.memberID)}>Delete</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+
+      </table>
+    </div>
+  );
+}

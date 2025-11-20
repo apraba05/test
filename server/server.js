@@ -508,14 +508,14 @@ app.post('/api/login', async (req, res) => {
 
   try {
     const user = await findMemberByUsername(username);
-    if (!user || !user.passwordHash) {
-      return badReq(res, 'Invalid username or password');
-    }
+if (!user || !user.passwordHash) {
+  return badReq(res, 'Invalid username or password');
+}
 
-    const okPw = await bcrypt.compare(password, user.passwordHash);
-    if (!okPw) {
-      return badReq(res, 'Invalid username or password');
-    }
+const okPw = await bcrypt.compare(password, user.passwordHash);
+if (!okPw) {
+  return badReq(res, 'Invalid username or password');
+}
 
     const token = signToken(user);
     return ok(res, {
@@ -613,4 +613,108 @@ app.get('/api/grades', async (req, res) => {
 
   return ok(res, filtered);
 });
+
+app.get('/api/members/:memberID/slots', async (req, res) => {
+  const memberID = String(req.params.memberID || '').trim();
+
+  if (!memberID) {
+    return badReq(res, 'Invalid memberID');
+  }
+
+  try {
+    const [slots, signups] = await Promise.all([
+      read('slots.json'),
+      read('signups.json'),
+    ]);
+
+    const allSlots   = Array.isArray(slots)   ? slots   : [];
+    const allSignups = Array.isArray(signups) ? signups : [];
+
+    // All signups for this member
+    const mySignups = allSignups.filter(
+      (su) => String(su.memberID) === memberID
+    );
+
+    // Map to slot objects
+    const mySlots = mySignups
+      .map((su) => {
+        const slot = allSlots.find(
+          (sl) => Number(sl.slotID) === Number(su.slotID)
+        );
+        return slot || null;
+      })
+      .filter(Boolean);
+
+    return ok(res, mySlots);
+  } catch (err) {
+    console.error('GET /api/members/:memberID/slots failed:', err);
+    return res.status(500).json({ ok: false, error: 'Internal server error' });
+  }
+});
+
+app.get("/api/members", async (req, res) => {
+  const members = await loadMembers();
+  return ok(res, members);
+});
+
+app.post("/api/members", async (req, res) => {
+  const { username, password, firstName, lastName, role, termCode, section } = req.body;
+
+  if (!username || !password || !firstName || !lastName || !role) {
+    return badReq(res, "Missing required fields");
+  }
+
+  const members = await loadMembers();
+
+  if (members.some(m => m.username === username)) {
+    return badReq(res, "Username already exists");
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+
+  const newMember = {
+    memberID: String(Date.now()),
+    username,
+    passwordHash,
+    firstName,
+    lastName,
+    role,
+    termCode: role === "admin" ? null : termCode,
+    section: role === "admin" ? null : section,
+    mustChangePassword: true
+  };
+
+  members.push(newMember);
+  await saveMembers(members);
+
+  return ok(res, newMember);
+});
+
+app.delete("/api/members/:id", async (req, res) => {
+  const id = req.params.id;
+  let members = await loadMembers();
+
+  members = members.filter(m => m.memberID !== id);
+  await saveMembers(members);
+
+  return ok(res, {});
+});
+
+app.post("/api/members/:id/reset-password", async (req, res) => {
+  const id = req.params.id;
+  const { password } = req.body;
+
+  const members = await loadMembers();
+  const member = members.find(m => m.memberID === id);
+
+  if (!member) return badReq(res, "User not found");
+
+  member.passwordHash = await bcrypt.hash(password, 10);
+  member.mustChangePassword = true;
+
+  await saveMembers(members);
+
+  return ok(res, {});
+});
+
   
