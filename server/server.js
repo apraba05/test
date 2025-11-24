@@ -15,6 +15,43 @@ const cors = require('cors');
 app.use(cors());
 app.use(express.static(path.join(__dirname, '..', 'client')));
 
+// --- GLOBAL NORMALIZATION HELPERS ---
+function normalizeMember(u) {
+  return {
+    ...u,
+    termCode: u.termCode == null ? null : Number(u.termCode),
+    section: u.section == null ? null : Number(u.section),
+  };
+}
+
+function normalizeSheet(s) {
+  return {
+    ...s,
+    termCode: Number(s.termCode),
+    section: Number(s.section),
+  };
+}
+
+function normalizeSlot(slot) {
+  return {
+    ...slot,
+    slotID: Number(slot.slotID),
+    signupSheetID: Number(slot.signupSheetID),
+    slotDuration: Number(slot.slotDuration),
+    maxMembers: Number(slot.maxMembers),
+    start: String(slot.start || ""),
+  };
+}
+
+function normalizeSignup(su) {
+  return {
+    ...su,
+    id: Number(su.id),
+    slotID: Number(su.slotID),
+    memberID: String(su.memberID),
+  };
+}
+
 async function ensureFiles() {
     await fs.mkdir(dataDir, { recursive: true });
     const defaultInfo = {
@@ -236,7 +273,7 @@ app.post('/api/signup-sheets', async (req, res) => {
       return badReq(res, "notBefore must be earlier than notAfter");
   }
 
-  const sheets = await read('signup_sheets.json');
+  const sheets = (await read('signup_sheets.json')).map(normalizeSheet);
   const signupSheetID = nextId(sheets, 'signupSheetID');
 
   sheets.push({ signupSheetID, termCode, section, assignmentName, notBefore, notAfter });
@@ -301,21 +338,21 @@ app.get('/api/slots/:slotID/members', async (req, res) => {
  app.get('/api/signup-sheets/:termCode/:section', async (req, res) => {
     const termCode = Number(req.params.termCode);
     const section = Number(req.params.section);
-    const sheets = await read('signup_sheets.json');
+    const sheets = await read('signup_sheets.json').map(normalizeSheet);
     return ok(res, sheets.filter(s => s.termCode === termCode && s.section === section));
 });
 
 app.get('/api/courses/:termCode/:section/signup-sheets', async (req, res) => {
     const termCode = Number(req.params.termCode);
     const section = Number(req.params.section);
-    const sheets = await read('signup_sheets.json');
+    const sheets = await read('signup_sheets.json').map(normalizeSheet);
     return ok (res, sheets.filter(s => s.termCode === termCode && s.section === section));
 });
 
 app.post('/api/signup-sheets/:signupSheetID/slots', async (req, res) => {
     const signupSheetID = Number(req.params.signupSheetID);
     const { start, slotDuration, numSlots, maxMembers } = req.body || {};
-    const slots = await read('slots.json');
+    const slots = await read('slots.json').map(normalizeSlot);
     const created = [];
   
     // Validate input
@@ -349,7 +386,7 @@ app.post('/api/signup-sheets/:signupSheetID/slots', async (req, res) => {
       const slotId = Number(req.params.slotId);
       const { start, slotDuration, maxMembers } = req.body || {};
   
-      const slots = await read('slots.json');
+      const slots = await read('slots.json').map(normalizeSlot);
       const slotIndex = slots.findIndex(s => s.slotID === slotId);
       if (slotIndex === -1) {
         return badReq(res, `Slot with ID ${slotId} not found`);
@@ -416,7 +453,7 @@ app.post("/api/signup", async (req, res) => {
       if (!member) return res.status(400).json({ ok: false, error: "Member not found" });
       
       // get the sheet to know which course it belongs to
-      const sheets = await read("signup_sheets.json");
+      const sheets = await read("signup_sheets.json").map(normalizeSheet);
       const sheet = sheets.find(s => Number(s.signupSheetID) === Number(slot.signupSheetID));
 
       if (!sheet) return badReq(res, "Associated signup sheet not found");
@@ -583,7 +620,7 @@ app.post('/api/change-password', authRequired, async (req, res) => {
 });
 
 app.get('/api/slots', async (req, res) => {
-    const slots = await read('slots.json');
+    const slots = await read('slots.json').map(normalizeSlot);
     return ok(res, slots);
   });
 
@@ -600,7 +637,7 @@ app.delete('/api/slots/:slotID/signups/:memberID', async (req, res) => {
       return badReq(res, 'memberID must be 8 characters.');
     }
   
-    const signups = await read('signups.json');
+    const signups = await read('signups.json').map(normalizeSignup);
     const before  = signups.length;
     const kept    = signups.filter(su => !(Number(su.slotID) === slotID && String(su.memberID) === memberID));
   
