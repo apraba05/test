@@ -459,6 +459,20 @@ app.delete('/api/signup', async (req, res) => {
     return ok(res, { deleted: before - signups.length });
 });
 
+app.get('/api/grades', async (req, res) => {
+  const { memberID, signupSheetID } = req.query || {};
+  const grades = await read('grades.json');
+  let filtered = Array.isArray(grades) ? grades : [];
+
+  if (memberID) {
+    filtered = filtered.filter(g => g.memberID === String(memberID));
+  }
+  if (signupSheetID) {
+    filtered = filtered.filter(g => g.signupSheetID === Number(signupSheetID));
+  }
+
+  return ok(res, filtered);
+});
 
 app.post('/api/grades', async (req, res) => {
     const {memberID,signupSheetID} = req.body || {};
@@ -616,40 +630,35 @@ app.get('/api/grades', async (req, res) => {
 
 app.get('/api/members/:memberID/slots', async (req, res) => {
   const memberID = String(req.params.memberID || '').trim();
+  if (!memberID) return badReq(res, 'Invalid memberID');
 
-  if (!memberID) {
-    return badReq(res, 'Invalid memberID');
-  }
+  const [signups, slots, sheets] = await Promise.all([
+    read('signups.json'),
+    read('slots.json'),
+    read('signup_sheets.json')
+  ]);
 
-  try {
-    const [slots, signups] = await Promise.all([
-      read('slots.json'),
-      read('signups.json'),
-    ]);
+  const allSignups = Array.isArray(signups) ? signups : [];
+  const allSlots   = Array.isArray(slots)   ? slots   : [];
+  const allSheets  = Array.isArray(sheets)  ? sheets  : [];
 
-    const allSlots   = Array.isArray(slots)   ? slots   : [];
-    const allSignups = Array.isArray(signups) ? signups : [];
+  const mySignups = allSignups.filter(
+    su => String(su.memberID) === memberID
+  );
 
-    // All signups for this member
-    const mySignups = allSignups.filter(
-      (su) => String(su.memberID) === memberID
-    );
+  const rows = mySignups.map(su => {
+    const slot  = allSlots.find(sl => Number(sl.slotID) === Number(su.slotID)) || {};
+    const sheet = allSheets.find(sh => Number(sh.signupSheetID) === Number(slot.signupSheetID)) || {};
 
-    // Map to slot objects
-    const mySlots = mySignups
-      .map((su) => {
-        const slot = allSlots.find(
-          (sl) => Number(sl.slotID) === Number(su.slotID)
-        );
-        return slot || null;
-      })
-      .filter(Boolean);
+    return {
+      slotID: slot.slotID,
+      name: sheet.assignmentName || `Slot ${slot.slotID}`,
+      date: slot.start || '',
+      sheetName: sheet.assignmentName || ''
+    };
+  });
 
-    return ok(res, mySlots);
-  } catch (err) {
-    console.error('GET /api/members/:memberID/slots failed:', err);
-    return res.status(500).json({ ok: false, error: 'Internal server error' });
-  }
+  return ok(res, rows);
 });
 
 app.get("/api/members", async (req, res) => {
