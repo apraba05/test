@@ -8,31 +8,20 @@ export default function SheetsList() {
 
   const [sheets, setSheets] = useState([]);
   const [selected, setSelected] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
-  async function loadSheets() {
+  useEffect(() => {
     if (!user?.termCode || !user?.section) {
       setSheets([]);
-      setLoading(false);
       return;
     }
 
     setLoading(true);
-    try {
-      const res = await api.get(
-        `/signup-sheets/${user.termCode}/${user.section}`
-      );
-      setSheets(res.data.data || []);
-    } catch (err) {
-      console.error("Error loading signup sheets:", err);
-      setSheets([]);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    loadSheets();
+    api
+      .get(`/signup-sheets/${user.termCode}/${user.section}`)
+      .then((res) => setSheets(res.data.data || []))
+      .catch(() => setSheets([]))
+      .finally(() => setLoading(false));
   }, [user?.termCode, user?.section]);
 
   // If a sheet is selected, show its slots
@@ -47,19 +36,17 @@ export default function SheetsList() {
 
   return (
     <div>
-      <h2>Available Signup Sheets</h2>
+      <h2>Signup Sheets</h2>
 
-      {loading ? (
-        <p>Loading…</p>
-      ) : sheets.length === 0 ? (
-        <p>No signup sheets available.</p>
-      ) : (
-        <table
-          border="1"
-          cellPadding="8"
-          style={{ width: "100%", borderCollapse: "collapse" }}
-        >
-          <thead style={{ backgroundColor: "#f2f2f2" }}>
+      {loading && <p>Loading…</p>}
+
+      {!loading && sheets.length === 0 && (
+        <p>No signup sheets available for your course.</p>
+      )}
+
+      {sheets.length > 0 && (
+        <table border="1" cellPadding="8">
+          <thead>
             <tr>
               <th>Assignment</th>
               <th>Start (notBefore)</th>

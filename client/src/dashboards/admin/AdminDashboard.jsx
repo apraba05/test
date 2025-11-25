@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "../../api/http";
-import CoursesPanel from "../admin/CoursesPanel";
+import CoursesPanel from "./CoursesPanel";
 
 export default function AdminDashboard() {
   const [users, setUsers] = useState([]);
@@ -149,6 +149,9 @@ export default function AdminDashboard() {
         </tbody>
 
       </table>
+
+      <hr style={{ margin: "20px 0" }} />
+      <CoursesPanel />
     </div>
   );
 }

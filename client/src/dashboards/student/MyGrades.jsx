@@ -5,46 +5,75 @@ import { useAuth } from "../../auth/AuthContext";
 export default function MyGrades() {
   const { user } = useAuth();
   const [grades, setGrades] = useState([]);
+  const [sheetsById, setSheetsById] = useState({});
 
   useEffect(() => {
-    api
-      .get(`/grades?memberID=${user.memberID}`)
-      .then((res) => setGrades(res.data.data || []))
-      .catch(() => setGrades([]));
-  }, [user.memberID]);
+    async function load() {
+      try {
+        const [gradesRes, sheetsRes] = await Promise.all([
+          api.get(`/grades?memberID=${user.memberID}`),
+          api.get(`/signup-sheets/${user.termCode}/${user.section}`),
+        ]);
 
-  function renderComments(g) {
-    if (!Array.isArray(g.comments) || g.comments.length === 0) {
-      return "No comments";
+        setGrades(gradesRes.data.data || []);
+
+        const map = {};
+        (sheetsRes.data.data || []).forEach((s) => {
+          map[s.signupSheetID] = s;
+        });
+        setSheetsById(map);
+      } catch (err) {
+        console.error("Error loading grades:", err);
+        setGrades([]);
+        setSheetsById({});
+      }
     }
-    // comments are stored as { ts, text }
-    return g.comments
-      .map((c) => c.text || "")
-      .filter(Boolean)
-      .join(" | ");
-  }
+
+    load();
+  }, [user.memberID, user.termCode, user.section]);
+
+  const rows = grades.map((g) => {
+    const sheet = sheetsById[g.signupSheetID];
+    const assignmentName =
+      sheet?.assignmentName || `Sheet ${g.signupSheetID}`;
+
+    let commentsText = "No comments";
+    if (Array.isArray(g.comments) && g.comments.length > 0) {
+      commentsText = g.comments
+        .map((c) => c.text)
+        .filter(Boolean)
+        .join("; ");
+    }
+
+    return {
+      key: `${g.memberID}-${g.signupSheetID}`,
+      assignmentName,
+      grade: g.grade,
+      commentsText,
+    };
+  });
 
   return (
     <div>
       <h2>My Grades</h2>
 
-      {grades.length === 0 ? (
-        <p>No grades found.</p>
-      ) : (
-        <table border="1" cellPadding="4">
+      {rows.length === 0 && <p>No grades recorded yet.</p>}
+
+      {rows.length > 0 && (
+        <table border="1" cellPadding="8">
           <thead>
             <tr>
-              <th>Signup Sheet ID</th>
+              <th>Assignment</th>
               <th>Grade</th>
               <th>Comments</th>
             </tr>
           </thead>
           <tbody>
-            {grades.map((g, idx) => (
-              <tr key={idx}>
-                <td>{g.signupSheetID}</td>
-                <td>{g.grade}</td>
-                <td>{renderComments(g)}</td>
+            {rows.map((r) => (
+              <tr key={r.key}>
+                <td>{r.assignmentName}</td>
+                <td>{r.grade}</td>
+                <td>{r.commentsText}</td>
               </tr>
             ))}
           </tbody>

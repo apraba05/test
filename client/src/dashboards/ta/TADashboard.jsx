@@ -1,25 +1,17 @@
 import { useEffect, useState } from "react";
-import api from "../../api/http";
+import api from "../../api/http.js";
 import { useAuth } from "../../auth/AuthContext";
 
-/**
- * TA Dashboard
- *
- * - 3-column layout like Lab 3:
- *   1) Sign-up sheets
- *   2) Slots for selected sheet
- *   3) Students in selected slot + grading
- */
-
+// Simple date/time formatting
 function formatDateTime(value) {
   if (!value) return "";
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return String(value);
+  if (isNaN(d.getTime())) return value;
   return d.toLocaleString();
 }
 
 export default function TADashboard() {
-  const { user } = useAuth();
+  const { user } = useAuth(); // TA info from token
 
   // ---------- STATE ----------
   const [sheets, setSheets] = useState([]);
@@ -32,14 +24,10 @@ export default function TADashboard() {
   });
 
   const [selectedSheet, setSelectedSheet] = useState(null);
+
   const [slots, setSlots] = useState([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
 
-  const [selectedSlot, setSelectedSlot] = useState(null);
-  const [slotMembers, setSlotMembers] = useState([]);
-  const [loadingMembers, setLoadingMembers] = useState(false);
-
-  // add / edit slot forms
   const [addSlot, setAddSlot] = useState({
     start: "",
     slotDuration: "",
@@ -54,29 +42,59 @@ export default function TADashboard() {
     maxMembers: "",
   });
 
-  // ---------- LOAD SHEETS ----------
+  const [selectedSlot, setSelectedSlot] = useState(null);
+  const [slotMembers, setSlotMembers] = useState([]);
+  const [loadingMembers, setLoadingMembers] = useState(false);
+
+  // ---------- STYLES (Lab 3-ish) ----------
+  const sectionStyle = {
+    border: "1px solid #ccc",
+    borderRadius: "6px",
+    padding: "15px",
+    margin: "10px",
+    backgroundColor: "#f5f5f5",
+  };
+
+  const buttonStyle = {
+    backgroundColor: "#1a73e8",
+    color: "white",
+    border: "1px solid #1a73e8",
+    padding: "6px 10px",
+    borderRadius: "4px",
+    cursor: "pointer",
+    fontSize: "14px",
+  };
+
+  const smallButtonStyle = {
+    ...buttonStyle,
+    padding: "4px 8px",
+    fontSize: "12px",
+    marginRight: "4px",
+  };
+
+  // =====================================================================
+  //  LOAD SIGN-UP SHEETS FOR THIS TA'S COURSE
+  // =====================================================================
   async function loadSheets() {
     setSelectedSheet(null);
     setSlots([]);
     setSelectedSlot(null);
     setSlotMembers([]);
-
-    if (!user?.termCode || !user?.section) {
-      setSheets([]);
-      setLoadingSheets(false);
-      return;
-    }
-
     setLoadingSheets(true);
+
     try {
+      if (!user?.termCode || !user?.section) {
+        setSheets([]);
+        return;
+      }
+
       const res = await api.get(
         `/signup-sheets/${user.termCode}/${user.section}`
       );
-      // backend: ok(res, rows) => { ok:true, data:[...] }
       const rows = res.data?.data ?? res.data ?? [];
       setSheets(Array.isArray(rows) ? rows : []);
     } catch (err) {
-      console.error("Error loading sheets:", err);
+      console.error("Error loading signup sheets:", err);
       setSheets([]);
     } finally {
       setLoadingSheets(false);
@@ -88,38 +106,42 @@ export default function TADashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.termCode, user?.section]);
 
-  // ---------- CREATE SIGN-UP SHEET ----------
+  // =====================================================================
+  //  CREATE SIGN-UP SHEET
+  // =====================================================================
   async function handleCreateSheet(e) {
     e.preventDefault();
-    const { assignmentName, notBefore, notAfter } = newSheet;
 
+    const { assignmentName, notBefore, notAfter } = newSheet;
     if (!assignmentName || !notBefore || !notAfter) {
-      alert("Please fill all sign-up sheet fields.");
+      alert("Please fill all fields.");
       return;
     }
 
     const start = new Date(notBefore);
     const end = new Date(notAfter);
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-      alert("Invalid date/time.");
+    if (isNaN(start) || isNaN(end)) {
+      alert("Invalid date/time values.");
       return;
     }
     if (start >= end) {
-      alert("Start time (notBefore) must be before end time (notAfter).");
+      alert("Start (notBefore) must be before End (notAfter).");
       return;
     }
 
     try {
       const body = {
-        termCode: Number(user.termCode),
-        section: Number(user.section),
+        termCode: user.termCode,
+        section: user.section,
         assignmentName,
         notBefore,
         notAfter,
       };
-      const res = await api.post("/signup-sheets", body);
+
+      const res = await api.post('/signup-sheets', body);
       console.log("Created sheet:", res.data);
       alert("Signup sheet created.");
+
       setNewSheet({ assignmentName: "", notBefore: "", notAfter: "" });
       await loadSheets();
     } catch (err) {
@@ -131,16 +153,30 @@ export default function TADashboard() {
     }
   }
 
-  // ---------- LOAD SLOTS FOR SHEET ----------
+  // =====================================================================
+  //  LOAD SLOTS FOR SELECTED SHEET
+  // =====================================================================
   async function loadSlotsForSheet(sheet) {
+    if (!sheet) return;
+
     setSelectedSheet(sheet);
     setSelectedSlot(null);
     setSlotMembers([]);
     setLoadingSlots(true);
 
     try {
-      const res = await api.get(`/signup-sheets/${sheet.signupSheetID}/slots`);
-      const rows = res.data?.data ?? res.data ?? [];
+      let res;
+      try {
+        res = await api.get(`/signup-sheets/${sheet.signupSheetID}/slots`);
+      } catch (err) {
+        console.error("LOAD SLOTS ERROR:", err);
+        if (err.response?.status === 401) {
+          alert("Session expired. Please log in again.");
+        }
+        setSlots([]);
+        return;
+      }
+            const rows = res.data?.data ?? res.data ?? [];
       setSlots(Array.isArray(rows) ? rows : []);
     } catch (err) {
       console.error("Error loading slots:", err);
@@ -150,10 +186,76 @@ export default function TADashboard() {
     }
   }
 
-  // ---------- LOAD MEMBERS FOR SLOT ----------
+  // =====================================================================
+  //  ADD SLOTS TO CURRENT SHEET
+  // =====================================================================
+  async function handleAddSlots(e) {
+    e.preventDefault();
+    if (!selectedSheet) {
+      alert("Select a signup sheet first.");
+      return;
+    }
+  
+    const { start, slotDuration, numSlots, maxMembers } = addSlot;
+  
+    // Validate input
+    if (!start || !slotDuration || !numSlots || !maxMembers) {
+      alert("Please fill all slot fields.");
+      return;
+    }
+  
+    const startDt = new Date(start);
+    const sheetStart = new Date(selectedSheet.notBefore);
+    const sheetEnd = new Date(selectedSheet.notAfter);
+  
+    // Validate slot is within sheet date window
+    if (startDt < sheetStart || startDt > sheetEnd) {
+      alert("Slot start must be between the signup sheet's Start and End time.");
+      return;
+    }
+  
+    const body = {
+      start,
+      slotDuration: Number(slotDuration),
+      numSlots: Number(numSlots),
+      maxMembers: Number(maxMembers),
+    };
+  
+    try {
+      const res = await api.post(
+        `/signup-sheets/${selectedSheet.signupSheetID}/slots`,
+        body
+      );
+  
+      alert("Slots added successfully.");
+  
+      // 🔥 This refreshes the slot list immediately after creation
+      await loadSlotsForSheet(selectedSheet);
+  
+      // 🔥 Reset form
+      setAddSlot({
+        start: "",
+        slotDuration: "",
+        numSlots: "",
+        maxMembers: "",
+      });
+    } catch (err) {
+      console.error("Error adding slots:", err);
+      alert(
+        "Error adding slots: " +
+          (err.response?.data?.error || err.message)
+      );
+    }
+  }
+
+  // =====================================================================
+  //  LOAD MEMBERS FOR SELECTED SLOT
+  // =====================================================================
   async function loadMembersForSlot(slot) {
     setSelectedSlot(slot);
     setLoadingMembers(true);
+    setSlotMembers([]);
+
     try {
       const res = await api.get(`/slots/${slot.slotID}/members`);
       const rows = res.data?.data ?? res.data ?? [];
@@ -166,73 +268,34 @@ export default function TADashboard() {
     }
   }
 
-  // ---------- ADD SLOTS ----------
-  async function handleAddSlots(e) {
-    e.preventDefault();
-    if (!selectedSheet) {
-      alert("Select a signup sheet first.");
-      return;
-    }
-
-    const { start, slotDuration, numSlots, maxMembers } = addSlot;
-
-    if (!start || !slotDuration || !numSlots || !maxMembers) {
-      alert("Please fill all slot fields.");
-      return;
-    }
-
-    const body = {
-      start,
-      slotDuration: Number(slotDuration),
-      numSlots: Number(numSlots),
-      maxMembers: Number(maxMembers),
-    };
-
-    try {
-      const res = await api.post(
-        `/signup-sheets/${selectedSheet.signupSheetID}/slots`,
-        body
-      );
-      console.log("Added slots:", res.data);
-      alert("Slots added.");
-      setAddSlot({ start: "", slotDuration: "", numSlots: "", maxMembers: "" });
-      await loadSlotsForSheet(selectedSheet);
-    } catch (err) {
-      console.error("Error adding slots:", err);
-      alert(
-        "Error adding slots: " +
-          (err.response?.data?.error || err.message)
-      );
-    }
-  }
-
-  // ---------- PREPARE EDIT SLOT ----------
+  // =====================================================================
+  //  EDIT / DELETE SLOTS
+  // =====================================================================
   function startEditSlot(slot) {
     setEditSlot({
       slotID: slot.slotID,
-      start: slot.start ?? "",
-      slotDuration: slot.slotDuration ?? "",
-      maxMembers: slot.maxMembers ?? "",
+      start: slot.start ? slot.start.slice(0, 16) : "",
+      slotDuration: slot.slotDuration || "",
+      maxMembers: slot.maxMembers || "",
     });
   }
 
-  // ---------- SUBMIT EDIT SLOT ----------
   async function handleEditSlot(e) {
     e.preventDefault();
-    if (!editSlot.slotID) {
+
+    const { slotID, start, slotDuration, maxMembers } = editSlot;
+    if (!slotID) {
       alert("No slot selected for editing.");
       return;
     }
 
-    const { slotID, start, slotDuration, maxMembers } = editSlot;
-
     if (!start || !slotDuration || !maxMembers) {
-      alert("Please fill all fields to modify the slot.");
+      alert("Please fill all fields for the slot.");
       return;
     }
 
     const body = {
-      start,
+      start, // full datetime-local is OK for PATCH route
       slotDuration: Number(slotDuration),
       maxMembers: Number(maxMembers),
     };
@@ -241,8 +304,11 @@ export default function TADashboard() {
       const res = await api.patch(`/slots/${slotID}`, body);
       console.log("Updated slot:", res.data);
       alert("Slot updated.");
+
       setEditSlot({ slotID: null, start: "", slotDuration: "", maxMembers: "" });
-      if (selectedSheet) await loadSlotsForSheet(selectedSheet);
+      if (selectedSheet) {
+        await loadSlotsForSheet(selectedSheet);
+      }
     } catch (err) {
       console.error("Error updating slot:", err);
       alert(
@@ -252,14 +318,17 @@ export default function TADashboard() {
     }
   }
 
-  // ---------- DELETE SLOT ----------
   async function handleDeleteSlot(slot) {
     if (!window.confirm(`Delete slot ${slot.slotID}?`)) return;
+
     try {
       const res = await api.delete(`/slots/${slot.slotID}`);
       console.log("Deleted slot:", res.data);
       alert("Slot deleted.");
-      if (selectedSheet) await loadSlotsForSheet(selectedSheet);
+
+      if (selectedSheet) {
+        await loadSlotsForSheet(selectedSheet);
+      }
     } catch (err) {
       console.error("Error deleting slot:", err);
       alert(
@@ -269,13 +338,16 @@ export default function TADashboard() {
     }
   }
 
-  // ---------- GRADE STUDENT ----------
+  // =====================================================================
+  //  GRADE A STUDENT IN THE CURRENT SHEET
+  // =====================================================================
   async function gradeStudent(member) {
     if (!selectedSheet) {
       alert("No signup sheet selected.");
       return;
     }
-    const gradeStr = window.prompt(
+
+    const gradeStr = prompt(
       `Enter grade for ${member.firstName} ${member.lastName} (0–999):`
     );
     if (gradeStr == null) return;
@@ -286,7 +358,7 @@ export default function TADashboard() {
       return;
     }
 
-    const comment = window.prompt("Optional comment:") || "";
+    const comment = prompt("Optional comment:") || "";
 
     try {
       const res = await api.post("/grades", {
@@ -306,36 +378,9 @@ export default function TADashboard() {
     }
   }
 
-  // ---------- STYLES ----------
-  const sectionStyle = {
-    border: "1px solid #ddd",
-    borderRadius: "8px",
-    padding: "16px",
-    margin: "8px",
-    backgroundColor: "#f7f7f7",
-    minHeight: "260px",
-  };
-
-  const buttonPrimary = {
-    backgroundColor: "#1a73e8",
-    color: "white",
-    border: "none",
-    borderRadius: "4px",
-    padding: "6px 10px",
-    cursor: "pointer",
-    fontSize: "14px",
-  };
-
-  const buttonSmall = {
-    ...buttonPrimary,
-    padding: "4px 8px",
-    fontSize: "12px",
-    marginRight: "4px",
-  };
-
-  // =======================================================================
-  //  RENDER – Three columns like Lab 3: sheets / slots / students
-  // =======================================================================
+  // =====================================================================
+  //  RENDER
+  // =====================================================================
   return (
     <div style={{ padding: "20px" }}>
       <h1>TA Dashboard</h1>
@@ -346,12 +391,12 @@ export default function TADashboard() {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "1.2fr 1fr 1fr",
-          gap: "8px",
+          gridTemplateColumns: "1fr 1fr 1fr",
+          gap: "10px",
           alignItems: "flex-start",
         }}
       >
-        {/* ----- COLUMN 1: SIGN-UP SHEETS ----- */}
+        {/* -------- COLUMN 1: SIGN-UP SHEETS -------- */}
         <section style={sectionStyle}>
           <h2>Sign-Up Sheets</h2>
 
@@ -369,7 +414,7 @@ export default function TADashboard() {
               }
               required
             />
-            <label style={{ fontSize: "14px" }}>
+            <label>
               Start (notBefore):
               <input
                 type="datetime-local"
@@ -380,7 +425,7 @@ export default function TADashboard() {
                 required
               />
             </label>
-            <label style={{ fontSize: "14px" }}>
+            <label>
               End (notAfter):
               <input
                 type="datetime-local"
@@ -391,7 +436,7 @@ export default function TADashboard() {
                 required
               />
             </label>
-            <button type="submit" style={buttonPrimary}>
+            <button type="submit" style={buttonStyle}>
               Create Sheet
             </button>
           </form>
@@ -405,7 +450,7 @@ export default function TADashboard() {
             <table
               border="1"
               cellPadding="4"
-              style={{ width: "100%", fontSize: "13px", background: "white" }}
+              style={{ width: "100%", fontSize: "13px" }}
             >
               <thead>
                 <tr>
@@ -418,24 +463,14 @@ export default function TADashboard() {
               </thead>
               <tbody>
                 {sheets.map((s) => (
-                  <tr
-                    key={s.signupSheetID}
-                    style={{
-                      backgroundColor:
-                        selectedSheet &&
-                        selectedSheet.signupSheetID === s.signupSheetID
-                          ? "#e3f2fd"
-                          : "white",
-                    }}
-                  >
+                  <tr key={s.signupSheetID}>
                     <td>{s.signupSheetID}</td>
                     <td>{s.assignmentName}</td>
                     <td>{formatDateTime(s.notBefore)}</td>
                     <td>{formatDateTime(s.notAfter)}</td>
                     <td>
                       <button
-                        style={buttonSmall}
-                        type="button"
+                        style={smallButtonStyle}
                         onClick={() => loadSlotsForSheet(s)}
                       >
                         Slots
@@ -448,14 +483,14 @@ export default function TADashboard() {
           )}
         </section>
 
-        {/* ----- COLUMN 2: SLOTS ----- */}
+        {/* -------- COLUMN 2: SLOTS -------- */}
         <section style={sectionStyle}>
           <h2>Slots</h2>
 
           {selectedSheet ? (
             <>
-              <p style={{ fontSize: "14px" }}>
-                For <b>{selectedSheet.assignmentName}</b> (sheet{" "}
+              <p>
+                For sheet <b>{selectedSheet.assignmentName}</b> (ID{" "}
                 {selectedSheet.signupSheetID})
               </p>
 
@@ -464,17 +499,17 @@ export default function TADashboard() {
                 onSubmit={handleAddSlots}
                 style={{ display: "flex", flexDirection: "column", gap: "6px" }}
               >
-                <label style={{ fontSize: "14px" }}>
-                  Start time:
-                  <input
-                    type="datetime-local"
-                    value={addSlot.start}
-                    onChange={(e) =>
-                      setAddSlot({ ...addSlot, start: e.target.value })
-                    }
-                    required
-                  />
-                </label>
+                <label>
+  Slot Start (Full Date & Time):
+  <input
+    type="datetime-local"
+    value={addSlot.start}
+    onChange={(e) =>
+      setAddSlot({ ...addSlot, start: e.target.value })
+    }
+    required
+  />
+</label>
                 <input
                   type="number"
                   min="1"
@@ -511,7 +546,7 @@ export default function TADashboard() {
                   }
                   required
                 />
-                <button type="submit" style={buttonPrimary}>
+                <button type="submit" style={buttonStyle}>
                   Add Slots
                 </button>
               </form>
@@ -525,7 +560,7 @@ export default function TADashboard() {
                 <table
                   border="1"
                   cellPadding="4"
-                  style={{ width: "100%", fontSize: "13px", background: "white" }}
+                  style={{ width: "100%", fontSize: "13px" }}
                 >
                   <thead>
                     <tr>
@@ -538,38 +573,26 @@ export default function TADashboard() {
                   </thead>
                   <tbody>
                     {slots.map((slot) => (
-                      <tr
-                        key={slot.slotID}
-                        style={{
-                          backgroundColor:
-                            selectedSlot &&
-                            selectedSlot.slotID === slot.slotID
-                              ? "#e3f2fd"
-                              : "white",
-                        }}
-                      >
+                      <tr key={slot.slotID}>
                         <td>{slot.slotID}</td>
                         <td>{formatDateTime(slot.start)}</td>
                         <td>{slot.slotDuration}</td>
                         <td>{slot.maxMembers}</td>
                         <td>
                           <button
-                            style={buttonSmall}
-                            type="button"
+                            style={smallButtonStyle}
                             onClick={() => loadMembersForSlot(slot)}
                           >
                             Students
                           </button>
                           <button
-                            style={buttonSmall}
-                            type="button"
+                            style={smallButtonStyle}
                             onClick={() => startEditSlot(slot)}
                           >
                             Edit
                           </button>
                           <button
-                            style={buttonSmall}
-                            type="button"
+                            style={smallButtonStyle}
                             onClick={() => handleDeleteSlot(slot)}
                           >
                             Delete
@@ -594,7 +617,7 @@ export default function TADashboard() {
                       gap: "6px",
                     }}
                   >
-                    <label style={{ fontSize: "14px" }}>
+                    <label>
                       Start time:
                       <input
                         type="datetime-local"
@@ -633,7 +656,7 @@ export default function TADashboard() {
                       }
                       required
                     />
-                    <button type="submit" style={buttonPrimary}>
+                    <button type="submit" style={buttonStyle}>
                       Save Changes
                     </button>
                   </form>
@@ -645,12 +668,12 @@ export default function TADashboard() {
           )}
         </section>
 
-        {/* ----- COLUMN 3: STUDENTS ----- */}
+        {/* -------- COLUMN 3: STUDENTS & GRADING -------- */}
         <section style={sectionStyle}>
           <h2>Students in Slot</h2>
           {selectedSlot ? (
             <>
-              <p style={{ fontSize: "14px" }}>
+              <p>
                 Slot <b>{selectedSlot.slotID}</b> starting at{" "}
                 {formatDateTime(selectedSlot.start)}
               </p>
@@ -662,7 +685,7 @@ export default function TADashboard() {
                 <table
                   border="1"
                   cellPadding="4"
-                  style={{ width: "100%", fontSize: "13px", background: "white" }}
+                  style={{ width: "100%", fontSize: "13px" }}
                 >
                   <thead>
                     <tr>
@@ -680,8 +703,7 @@ export default function TADashboard() {
                         <td>{m.memberID}</td>
                         <td>
                           <button
-                            style={buttonSmall}
-                            type="button"
+                            style={smallButtonStyle}
                             onClick={() => gradeStudent(m)}
                           >
                             Grade
@@ -694,7 +716,10 @@ export default function TADashboard() {
               )}
             </>
           ) : (
-            <p>Select a slot in the middle column to see students and grade.</p>
+            <p>
+              Select a slot in the middle column to see the enrolled students
+              and grade them.
+            </p>
           )}
         </section>
       </div>
