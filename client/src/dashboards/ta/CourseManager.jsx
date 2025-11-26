@@ -178,29 +178,34 @@ export default function CourseManager({ user, activeCourse, taCourses, reloadCou
     }
   }
 
-  // -------------------------------------------------------------------
-  // CSV UPLOAD for ACTIVE COURSE
-  // -------------------------------------------------------------------
   async function handleCsvUpload(e) {
     e.preventDefault();
     if (!activeCourse) {
       alert("Select a course first.");
       return;
     }
-
+  
+    if (!csvUpload.file) {
+      alert("Please choose a CSV file.");
+      return;
+    }
+  
     try {
+      const fileText = await csvUpload.file.text();   // ← Read CSV file
+  
       await api.post(
         `/courses/${activeCourse.termCode}/${activeCourse.section}/upload`,
-        { csv: csvUpload.csv }
+        { csv: fileText }
       );
-      alert("CSV uploaded.");
-      setCsvUpload({ csv: "" });
+  
+      alert("CSV uploaded successfully.");
+  
+      setCsvUpload({ file: null });
       await loadMembers();
     } catch (err) {
       alert(err.response?.data?.error || "CSV upload failed");
     }
   }
-
   // -------------------------------------------------------------------
 // DELETE CURRENT COURSE
 // -------------------------------------------------------------------
@@ -421,20 +426,22 @@ This cannot be undone.`
 </form>
 
 
-            <h4 style={{ marginTop: "16px" }}>CSV Upload (Active Course)</h4>
-            <form onSubmit={handleCsvUpload}>
-              <textarea
-                style={{ ...inputStyle, height: "120px" }}
-                placeholder="Paste CSV here"
-                value={csvUpload.csv}
-                onChange={(e) =>
-                  setCsvUpload({ csv: e.target.value })
-                }
-              />
-              <button style={buttonStyle} type="submit">
-                Upload CSV
-              </button>
-            </form>
+<h4 style={{ marginTop: "16px" }}>CSV Upload (Active Course)</h4>
+
+<form onSubmit={handleCsvUpload}>
+  <input
+    type="file"
+    accept=".csv"
+    style={{ ...inputStyle, padding: "4px" }}
+    onChange={(e) => setCsvUpload({ file: e.target.files[0] })}
+    required
+  />
+
+  <button style={buttonStyle} type="submit">
+    Upload CSV File
+  </button>
+</form>
+
           </>
         )}
       </section>
