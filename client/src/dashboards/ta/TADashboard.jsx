@@ -1,6 +1,8 @@
+// client/src/ta/TADashboard.jsx
 import { useEffect, useState } from "react";
 import api from "../../api/http.js";
 import { useAuth } from "../../auth/AuthContext";
+import CourseManager from "./CourseManager.jsx";
 
 // Simple date/time formatting
 function formatDateTime(value) {
@@ -13,7 +15,12 @@ function formatDateTime(value) {
 export default function TADashboard() {
   const { user } = useAuth(); // TA info from token
 
-  // ---------- STATE ----------
+  // ---------- COURSES (multi-course TA) ----------
+  const [taCourses, setTaCourses] = useState([]);
+  const [activeCourse, setActiveCourse] = useState(null);
+  const [loadingCourses, setLoadingCourses] = useState(true);
+
+  // ---------- SIGNUP SHEETS / SLOTS ----------
   const [sheets, setSheets] = useState([]);
   const [loadingSheets, setLoadingSheets] = useState(true);
 
@@ -46,7 +53,7 @@ export default function TADashboard() {
   const [slotMembers, setSlotMembers] = useState([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
 
-  // ---------- STYLES (Lab 3-ish) ----------
+  // ---------- STYLES ----------
   const sectionStyle = {
     border: "1px solid #ccc",
     borderRadius: "6px",
@@ -73,9 +80,43 @@ export default function TADashboard() {
   };
 
   // =====================================================================
-  //  LOAD SIGN-UP SHEETS FOR THIS TA'S COURSE
+//  LOAD TA COURSES
+// =====================================================================
+async function loadMyCourses() {
+  setLoadingCourses(true);
+  try {
+    const res = await api.get("/my-courses");
+
+    // ✅ Backend returns { ok: true, data: [...] }
+    const rows = res.data?.data ?? [];
+    const list = Array.isArray(rows) ? rows : [];
+
+    setTaCourses(list);
+
+    // ✅ If nothing selected yet, pick the first course
+    if (!activeCourse && list.length > 0) {
+      setActiveCourse(list[0]);
+    }
+  } catch (err) {
+    console.error("Error loading TA courses:", err);
+    setTaCourses([]);
+  } finally {
+    setLoadingCourses(false);
+  }
+}
+
+  
+  useEffect(() => {
+    if (user?.memberID) {
+      loadMyCourses();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.memberID]);
+
   // =====================================================================
-  async function loadSheets() {
+  //  LOAD SIGN-UP SHEETS FOR ACTIVE COURSE
+  // =====================================================================
+  async function loadSheetsForActiveCourse(course = activeCourse) {
     setSelectedSheet(null);
     setSlots([]);
     setSelectedSlot(null);
@@ -83,14 +124,13 @@ export default function TADashboard() {
     setLoadingSheets(true);
 
     try {
-      if (!user?.termCode || !user?.section) {
+      if (!course) {
         setSheets([]);
         return;
       }
 
-      const res = await api.get(
-        `/signup-sheets/${user.termCode}/${user.section}`
-      );
+      const { termCode, section } = course;
+      const res = await api.get(`/signup-sheets/${termCode}/${section}`);
       const rows = res.data?.data ?? res.data ?? [];
       setSheets(Array.isArray(rows) ? rows : []);
     } catch (err) {
@@ -101,16 +141,27 @@ export default function TADashboard() {
     }
   }
 
+  // Reload sheets whenever active course changes
   useEffect(() => {
-    loadSheets();
+    if (activeCourse) {
+      loadSheetsForActiveCourse(activeCourse);
+    } else {
+      setSheets([]);
+      setSelectedSheet(null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.termCode, user?.section]);
+  }, [activeCourse]);
 
   // =====================================================================
-  //  CREATE SIGN-UP SHEET
+  //  CREATE SIGN-UP SHEET (for active course)
   // =====================================================================
   async function handleCreateSheet(e) {
     e.preventDefault();
+
+    if (!activeCourse) {
+      alert("Select a course first.");
+      return;
+    }
 
     const { assignmentName, notBefore, notAfter } = newSheet;
     if (!assignmentName || !notBefore || !notAfter) {
@@ -131,19 +182,19 @@ export default function TADashboard() {
 
     try {
       const body = {
-        termCode: user.termCode,
-        section: user.section,
+        termCode: activeCourse.termCode,
+        section: activeCourse.section,
         assignmentName,
         notBefore,
         notAfter,
       };
 
-      const res = await api.post('/signup-sheets', body);
+      const res = await api.post("/signup-sheets", body);
       console.log("Created sheet:", res.data);
       alert("Signup sheet created.");
 
       setNewSheet({ assignmentName: "", notBefore: "", notAfter: "" });
-      await loadSheets();
+      await loadSheetsForActiveCourse();
     } catch (err) {
       console.error("Error creating sheet:", err);
       alert(
@@ -165,18 +216,8 @@ export default function TADashboard() {
     setLoadingSlots(true);
 
     try {
-      let res;
-      try {
-        res = await api.get(`/signup-sheets/${sheet.signupSheetID}/slots`);
-      } catch (err) {
-        console.error("LOAD SLOTS ERROR:", err);
-        if (err.response?.status === 401) {
-          alert("Session expired. Please log in again.");
-        }
-        setSlots([]);
-        return;
-      }
-            const rows = res.data?.data ?? res.data ?? [];
+      const res = await api.get(`/signup-sheets/${sheet.signupSheetID}/slots`);
+      const rows = res.data?.data ?? res.data ?? [];
       setSlots(Array.isArray(rows) ? rows : []);
     } catch (err) {
       console.error("Error loading slots:", err);
@@ -195,44 +236,39 @@ export default function TADashboard() {
       alert("Select a signup sheet first.");
       return;
     }
-  
+
     const { start, slotDuration, numSlots, maxMembers } = addSlot;
-  
-    // Validate input
+
     if (!start || !slotDuration || !numSlots || !maxMembers) {
       alert("Please fill all slot fields.");
       return;
     }
-  
+
     const startDt = new Date(start);
     const sheetStart = new Date(selectedSheet.notBefore);
     const sheetEnd = new Date(selectedSheet.notAfter);
-  
-    // Validate slot is within sheet date window
+
     if (startDt < sheetStart || startDt > sheetEnd) {
       alert("Slot start must be between the signup sheet's Start and End time.");
       return;
     }
-  
+
     const body = {
       start,
       slotDuration: Number(slotDuration),
       numSlots: Number(numSlots),
       maxMembers: Number(maxMembers),
     };
-  
+
     try {
-      const res = await api.post(
+      await api.post(
         `/signup-sheets/${selectedSheet.signupSheetID}/slots`,
         body
       );
-  
+
       alert("Slots added successfully.");
-  
-      // 🔥 This refreshes the slot list immediately after creation
       await loadSlotsForSheet(selectedSheet);
-  
-      // 🔥 Reset form
+
       setAddSlot({
         start: "",
         slotDuration: "",
@@ -295,14 +331,13 @@ export default function TADashboard() {
     }
 
     const body = {
-      start, // full datetime-local is OK for PATCH route
+      start,
       slotDuration: Number(slotDuration),
       maxMembers: Number(maxMembers),
     };
 
     try {
-      const res = await api.patch(`/slots/${slotID}`, body);
-      console.log("Updated slot:", res.data);
+      await api.patch(`/slots/${slotID}`, body);
       alert("Slot updated.");
 
       setEditSlot({ slotID: null, start: "", slotDuration: "", maxMembers: "" });
@@ -322,8 +357,7 @@ export default function TADashboard() {
     if (!window.confirm(`Delete slot ${slot.slotID}?`)) return;
 
     try {
-      const res = await api.delete(`/slots/${slot.slotID}`);
-      console.log("Deleted slot:", res.data);
+      await api.delete(`/slots/${slot.slotID}`);
       alert("Slot deleted.");
 
       if (selectedSheet) {
@@ -339,8 +373,9 @@ export default function TADashboard() {
   }
 
   // =====================================================================
-  //  GRADE A STUDENT IN THE CURRENT SHEET
-  // =====================================================================
+  //  GRADE A STUDENT IN THE CURRENT SHEET (simple version)
+//  (backend still enforces comment rules etc.)
+// =====================================================================
   async function gradeStudent(member) {
     if (!selectedSheet) {
       alert("No signup sheet selected.");
@@ -358,7 +393,7 @@ export default function TADashboard() {
       return;
     }
 
-    const comment = prompt("Optional comment:") || "";
+    const comment = prompt("Optional comment (required when modifying):") || "";
 
     try {
       const res = await api.post("/grades", {
@@ -378,68 +413,141 @@ export default function TADashboard() {
     }
   }
 
+  async function deleteSheet(sheet) {
+    if (!window.confirm(`Delete signup sheet "${sheet.assignmentName}" (ID ${sheet.signupSheetID})?`))
+      return;
+  
+    try {
+      await api.delete(`/signup-sheets/${sheet.signupSheetID}`);
+      alert("Signup sheet deleted.");
+      await loadSheetsForActiveCourse();
+    } catch (err) {
+      alert(err.response?.data?.error || "Failed to delete signup sheet");
+    }
+  }
+  
+
   // =====================================================================
   //  RENDER
   // =====================================================================
   return (
     <div style={{ padding: "20px" }}>
       <h1>TA Dashboard</h1>
-      <h3>
-        Term {user?.termCode ?? "?"}, Section {user?.section ?? "?"}
-      </h3>
+      <p>
+        Logged in as <b>{user?.firstName} {user?.lastName}</b> ({user?.role})
+      </p>
 
+      {/* ---------- ACTIVE COURSE SELECTOR ---------- */}
+      <section style={{ ...sectionStyle, marginTop: "20px" }}>
+        <h2>Active Course</h2>
+        {loadingCourses ? (
+          <p>Loading your courses…</p>
+        ) : taCourses.length === 0 ? (
+          <p>No courses where you are a TA yet.</p>
+        ) : (
+          <>
+            <label>
+              Select course:{" "}
+              <select
+                value={
+                  activeCourse
+                    ? `${activeCourse.termCode}:${activeCourse.section}`
+                    : ""
+                }
+                onChange={(e) => {
+                  const [tStr, sStr] = e.target.value.split(":");
+                  const t = Number(tStr);
+                  const s = Number(sStr);
+                  const found = taCourses.find(
+                    (c) => c.termCode === t && c.section === s
+                  );
+                  setActiveCourse(found || null);
+                }}
+              >
+                {taCourses.map((c) => (
+                  <option
+                    key={`${c.termCode}-${c.section}`}
+                    value={`${c.termCode}:${c.section}`}
+                  >
+                    {c.termCode} / {c.section} — {c.courseName}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {activeCourse && (
+              <p style={{ marginTop: "6px" }}>
+                Currently managing:{" "}
+                <b>
+                  {activeCourse.termCode} / {activeCourse.section} —{" "}
+                  {activeCourse.courseName}
+                </b>
+              </p>
+            )}
+          </>
+        )}
+      </section>
+
+      {/* ---------- MAIN GRID ---------- */}
       <div
         style={{
           display: "grid",
           gridTemplateColumns: "1fr 1fr 1fr",
           gap: "10px",
           alignItems: "flex-start",
+          marginTop: "10px",
         }}
       >
         {/* -------- COLUMN 1: SIGN-UP SHEETS -------- */}
         <section style={sectionStyle}>
           <h2>Sign-Up Sheets</h2>
-
-          <h3>Create Sign-Up Sheet</h3>
-          <form
-            onSubmit={handleCreateSheet}
-            style={{ display: "flex", flexDirection: "column", gap: "6px" }}
-          >
-            <input
-              type="text"
-              placeholder="Assignment Name"
-              value={newSheet.assignmentName}
-              onChange={(e) =>
-                setNewSheet({ ...newSheet, assignmentName: e.target.value })
-              }
-              required
-            />
-            <label>
-              Start (notBefore):
-              <input
-                type="datetime-local"
-                value={newSheet.notBefore}
-                onChange={(e) =>
-                  setNewSheet({ ...newSheet, notBefore: e.target.value })
-                }
-                required
-              />
-            </label>
-            <label>
-              End (notAfter):
-              <input
-                type="datetime-local"
-                value={newSheet.notAfter}
-                onChange={(e) =>
-                  setNewSheet({ ...newSheet, notAfter: e.target.value })
-                }
-                required
-              />
-            </label>
-            <button type="submit" style={buttonStyle}>
-              Create Sheet
-            </button>
-          </form>
+          {!activeCourse ? (
+            <p style={{ color: "red" }}>
+              Select a course above to create and manage sign-up sheets.
+            </p>
+          ) : (
+            <>
+              <h3>Create Sign-Up Sheet</h3>
+              <form
+                onSubmit={handleCreateSheet}
+                style={{ display: "flex", flexDirection: "column", gap: "6px" }}
+              >
+                <input
+                  type="text"
+                  placeholder="Assignment Name"
+                  value={newSheet.assignmentName}
+                  onChange={(e) =>
+                    setNewSheet({ ...newSheet, assignmentName: e.target.value })
+                  }
+                  required
+                />
+                <label>
+                  Start (notBefore):
+                  <input
+                    type="datetime-local"
+                    value={newSheet.notBefore}
+                    onChange={(e) =>
+                      setNewSheet({ ...newSheet, notBefore: e.target.value })
+                    }
+                    required
+                  />
+                </label>
+                <label>
+                  End (notAfter):
+                  <input
+                    type="datetime-local"
+                    value={newSheet.notAfter}
+                    onChange={(e) =>
+                      setNewSheet({ ...newSheet, notAfter: e.target.value })
+                    }
+                    required
+                  />
+                </label>
+                <button type="submit" style={buttonStyle}>
+                  Create Sheet
+                </button>
+              </form>
+            </>
+          )}
 
           <h3 style={{ marginTop: "12px" }}>Existing Sheets</h3>
           {loadingSheets ? (
@@ -469,13 +577,21 @@ export default function TADashboard() {
                     <td>{formatDateTime(s.notBefore)}</td>
                     <td>{formatDateTime(s.notAfter)}</td>
                     <td>
-                      <button
-                        style={smallButtonStyle}
-                        onClick={() => loadSlotsForSheet(s)}
-                      >
-                        Slots
-                      </button>
-                    </td>
+  <button
+    style={smallButtonStyle}
+    onClick={() => loadSlotsForSheet(s)}
+  >
+    Slots
+  </button>
+
+  <button
+    style={{ ...smallButtonStyle, backgroundColor: "red", borderColor: "red" }}
+    onClick={() => deleteSheet(s)}
+  >
+    Delete
+  </button>
+</td>
+
                   </tr>
                 ))}
               </tbody>
@@ -500,16 +616,16 @@ export default function TADashboard() {
                 style={{ display: "flex", flexDirection: "column", gap: "6px" }}
               >
                 <label>
-  Slot Start (Full Date & Time):
-  <input
-    type="datetime-local"
-    value={addSlot.start}
-    onChange={(e) =>
-      setAddSlot({ ...addSlot, start: e.target.value })
-    }
-    required
-  />
-</label>
+                  Slot Start (Full Date & Time):
+                  <input
+                    type="datetime-local"
+                    value={addSlot.start}
+                    onChange={(e) =>
+                      setAddSlot({ ...addSlot, start: e.target.value })
+                    }
+                    required
+                  />
+                </label>
                 <input
                   type="number"
                   min="1"
@@ -722,6 +838,17 @@ export default function TADashboard() {
             </p>
           )}
         </section>
+      </div>
+
+      {/* ============ COURSE MANAGER (TA TOOLS) ============ */}
+      <div style={{ marginTop: "30px" }}>
+        <CourseManager
+          user={user}
+          activeCourse={activeCourse}
+          taCourses={taCourses}
+          reloadCourses={loadMyCourses}
+          setActiveCourse={setActiveCourse}
+        />
       </div>
     </div>
   );

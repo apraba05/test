@@ -18,7 +18,15 @@ app.use(express.json());
 app.use(cors());
 app.use(express.static(path.join(__dirname, '..', 'client')));
 
-// -------------------- NORMALIZATION HELPERS --------------------
+// -------------------- UTILS --------------------
+function slotsOverlap(startA, durAmin, startB, durBmin) {
+  const aStart = new Date(startA).getTime();
+  const aEnd = aStart + durAmin * 60000;
+  const bStart = new Date(startB).getTime();
+  const bEnd = bStart + durBmin * 60000;
+  return aStart < bEnd && bStart < aEnd;
+}
+
 function normalizeMember(u) {
   return {
     ...u,
@@ -51,6 +59,8 @@ function normalizeSignup(su) {
     ...su,
     id: su.id == null ? undefined : Number(su.id),
     slotID: Number(su.slotID),
+    signupSheetID:
+      su.signupSheetID == null ? undefined : Number(su.signupSheetID),
     memberID: String(su.memberID),
   };
 }
@@ -65,6 +75,7 @@ async function ensureFiles() {
     'slots.json': [],
     'signups.json': [],
     'grades.json': [],
+    'ta_courses.json': [],
   };
 
   for (const [fname, init] of Object.entries(defaultInfo)) {
@@ -95,6 +106,15 @@ async function loadMembers() {
 
 async function saveMembers(members) {
   await write('members.json', members);
+}
+
+async function loadTaCourses() {
+  const raw = await read('ta_courses.json');
+  return Array.isArray(raw) ? raw : [];
+}
+
+async function saveTaCourses(rows) {
+  await write('ta_courses.json', rows);
 }
 
 async function loadSheets() {
@@ -253,7 +273,9 @@ app.post('/api/change-password', authRequired, async (req, res) => {
     return ok(res, { token, user: makeTokenPayload(user) });
   } catch (err) {
     console.error('Change-password error:', err);
-    return res.status(500).json({ ok: false, error: 'Could not change password' });
+    return res
+      .status(500)
+      .json({ ok: false, error: 'Could not change password' });
   }
 });
 
@@ -291,9 +313,19 @@ app.post('/api/courses', async (req, res) => {
 });
 
 // delete course
+// REQUIREMENT: If any signup sheet exists for this course, delete must fail.
 app.delete('/api/courses/:termCode/:section', async (req, res) => {
   const termCode = Number(req.params.termCode);
   const section = Number(req.params.section);
+
+  const sheets = await loadSheets();
+  const hasSheets = sheets.some(
+    (s) => s.termCode === termCode && s.section === section
+  );
+  if (hasSheets) {
+    return badReq(res, 'Cannot delete course: it has signup sheets');
+  }
+
   let courses = (await read('courses.json')) || [];
   const before = courses.length;
   courses = courses.filter(
@@ -314,7 +346,7 @@ app.get('/api/courses/:termCode/:section', async (req, res) => {
   return ok(res, filtered);
 });
 
-// add members to a course (JSON form)
+// add members to a course (JSON form) — TA-safe: always student role
 app.post('/api/courses/:termCode/:section/members', async (req, res) => {
   const termCode = Number(req.params.termCode);
   const section = Number(req.params.section);
@@ -328,7 +360,7 @@ app.post('/api/courses/:termCode/:section/members', async (req, res) => {
   const ignored = [];
 
   for (const m of members) {
-    const { memberID, firstName, lastName, role } = m || {};
+    const { memberID, firstName, lastName } = m || {};
     if (
       !lenLe(String(memberID || ''), 20) ||
       !lenLe(firstName || '', 200) ||
@@ -337,24 +369,46 @@ app.post('/api/courses/:termCode/:section/members', async (req, res) => {
       ignored.push({ memberID, reason: 'Invalid fields' });
       continue;
     }
-    const duplicate = all.find(
-      (x) =>
-        x.termCode === termCode &&
-        x.section === section &&
-        x.memberID === String(memberID)
-    );
-    if (duplicate) {
-      ignored.push({ memberID, reason: 'Already exists in course' });
-      continue;
-    }
+
+    // REQUIREMENT: If username/member already exists in this course → fail for that row.
+    // REQUIREMENT: If username/member already exists in this course → ignore
+const duplicate = all.find(
+  (x) =>
+    x.termCode === termCode &&
+    x.section === section &&
+    x.memberID === String(memberID)
+);
+if (duplicate) {
+  ignored.push({ memberID, reason: 'Already exists in course' });
+  continue;
+}
+
+// NEVER allow TA/Admin to be added as STUDENTS
+const isTAorAdmin = all.find(
+  (x) =>
+    x.memberID === String(memberID) &&
+    (x.role === 'ta' || x.role === 'admin')
+);
+if (isTAorAdmin) {
+  ignored.push({
+    memberID,
+    reason: 'Cannot add TA/Admin to course as a student',
+  });
+  continue;
+}
+
+
+    const safeRole = 'student'; // TA cannot create TA/Admin via this endpoint
+
     all.push(
       normalizeMember({
         termCode,
         section,
         memberID: String(memberID),
+        username: String(memberID), // convenient default
         firstName,
         lastName,
-        role: role || 'student',
+        role: safeRole,
       })
     );
     added++;
@@ -365,6 +419,7 @@ app.post('/api/courses/:termCode/:section/members', async (req, res) => {
 });
 
 // bulk delete members from course
+// REQUIREMENT: If member has signups, deletion must fail (handled in /api/members/:id).
 app.post('/api/courses/:termCode/:section/members/delete', async (req, res) => {
   const termCode = Number(req.params.termCode);
   const section = Number(req.params.section);
@@ -396,6 +451,7 @@ app.get('/api/members', async (req, res) => {
   return ok(res, members);
 });
 
+// Admin create member (can create TA/Admin)
 app.post('/api/members', async (req, res) => {
   const { username, password, firstName, lastName, role, termCode, section } =
     req.body || {};
@@ -405,8 +461,23 @@ app.post('/api/members', async (req, res) => {
   }
 
   const members = await loadMembers();
+
+  // REQUIREMENT: username globally unique for login
   if (members.some((m) => m.username === username)) {
     return badReq(res, 'Username already exists');
+  }
+
+  // ALSO: prevent same user being re-added to same course
+  const t = termCode == null ? null : Number(termCode);
+  const s = section == null ? null : Number(section);
+  if (
+    t != null &&
+    s != null &&
+    members.some(
+      (m) => m.username === username && m.termCode === t && m.section === s
+    )
+  ) {
+    return badReq(res, 'User already exists in this course');
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
@@ -425,15 +496,41 @@ app.post('/api/members', async (req, res) => {
 
   members.push(newMember);
   await saveMembers(members);
+
+  // ➕ If a TA is created with a term/section, add their first course mapping
+  if (role === 'ta' && t != null && s != null) {
+    const taCourses = await loadTaCourses();
+    const exists = taCourses.some(
+      (c) =>
+        c.memberID === newMember.memberID &&
+        c.termCode === t &&
+        c.section === s
+    );
+    if (!exists) {
+      taCourses.push({ memberID: newMember.memberID, termCode: t, section: s });
+      await saveTaCourses(taCourses);
+    }
+  }
+
   return ok(res, newMember);
 });
 
+// REQUIREMENT: if a signup exists for this member, deletion must fail.
 app.delete('/api/members/:id', async (req, res) => {
-  const id = req.params.id;
+  const id = String(req.params.id);
+
+  const signups = await loadSignups();
+  const hasSignups = signups.some((su) => String(su.memberID) === id);
+  if (hasSignups) {
+    return badReq(res, 'Cannot delete member: existing sign-ups present');
+  }
+
   let members = await loadMembers();
-  members = members.filter((m) => m.memberID !== id);
+  const before = members.length;
+  members = members.filter((m) => String(m.memberID) !== id);
   await saveMembers(members);
-  return ok(res, {});
+
+  return ok(res, { deleted: before - members.length });
 });
 
 app.post('/api/members/:id/reset-password', async (req, res) => {
@@ -503,22 +600,61 @@ app.post('/api/signup-sheets', async (req, res) => {
 app.get('/api/signup-sheets/:signupSheetID/slots', async (req, res) => {
   const signupSheetID = Number(req.params.signupSheetID);
   if (!Number.isFinite(signupSheetID)) {
-    return res.status(400).json({ error: "Invalid signupSheetID" });
+    return res.status(400).json({ error: 'Invalid signupSheetID' });
   }
 
-  const slots = await read("slots.json");
+  const slots = await read('slots.json');
 
   const rows = slots
-    .filter(s => s.signupSheetID === signupSheetID)
-    .map(s => ({
+    .filter((s) => s.signupSheetID === signupSheetID)
+    .map((s) => ({
       slotID: s.slotID,
       signupSheetID: s.signupSheetID,
       slotDuration: s.slotDuration,
       maxMembers: s.maxMembers,
-      start: new Date(s.start).toISOString().slice(0, 16)
+      start: s.start.replace(" ", "T"),
     }));
 
   return res.json({ ok: true, data: rows });
+});
+
+// DELETE SIGNUP SHEET
+// REQUIREMENTS:
+// - Cannot delete if sheet has any slots
+// - Cannot delete if sheet has any signups
+app.delete('/api/signup-sheets/:signupSheetID', async (req, res) => {
+  const signupSheetID = Number(req.params.signupSheetID);
+
+  if (!Number.isFinite(signupSheetID)) {
+    return badReq(res, "Invalid signupSheetID");
+  }
+
+  const sheets = await loadSheets();
+  const slots = await loadSlots();
+  const signups = await loadSignups();
+
+  const sheet = sheets.find(s => s.signupSheetID === signupSheetID);
+  if (!sheet) {
+    return badReq(res, "Signup sheet not found");
+  }
+
+  // Check for existing slots
+  const hasSlots = slots.some(sl => sl.signupSheetID === signupSheetID);
+  if (hasSlots) {
+    return badReq(res, "Cannot delete sheet: it has slots");
+  }
+
+  // Check for signups belonging to this sheet
+  const hasSignups = signups.some(su => su.signupSheetID === signupSheetID);
+  if (hasSignups) {
+    return badReq(res, "Cannot delete sheet: students have signups");
+  }
+
+  // Safe to delete
+  const newSheets = sheets.filter(s => s.signupSheetID !== signupSheetID);
+  await saveSheets(newSheets);
+
+  return ok(res, { deleted: true });
 });
 
 // list sheets for a course
@@ -533,17 +669,21 @@ app.get('/api/signup-sheets/:termCode/:section', async (req, res) => {
 });
 
 // alias used by some UIs
-app.get('/api/courses/:termCode/:section/signup-sheets', async (req, res) => {
-  const termCode = Number(req.params.termCode);
-  const section = Number(req.params.section);
-  const sheets = await loadSheets();
-  const filtered = sheets.filter(
-    (s) => s.termCode === termCode && s.section === section
-  );
-  return ok(res, filtered);
-});
+app.get(
+  '/api/courses/:termCode/:section/signup-sheets',
+  async (req, res) => {
+    const termCode = Number(req.params.termCode);
+    const section = Number(req.params.section);
+    const sheets = await loadSheets();
+    const filtered = sheets.filter(
+      (s) => s.termCode === termCode && s.section === section
+    );
+    return ok(res, filtered);
+  }
+);
 
-// delete all sheets for a course (optional, but safe)
+// delete all sheets for a course (only used if course delete is allowed)
+// (Note: course DELETE already blocks if any sheet exists.)
 app.delete('/api/signup-sheets/:termCode/:section', async (req, res) => {
   const termCode = Number(req.params.termCode);
   const section = Number(req.params.section);
@@ -562,103 +702,146 @@ function toLocalDateTimeString(date) {
 }
 
 // TA: Add slots to a signup sheet
+// REQUIREMENT: reject if new slots overlap existing ones for that sheet
 app.post('/api/signup-sheets/:signupSheetID/slots', async (req, res) => {
   const signupSheetID = Number(req.params.signupSheetID);
   const { start, slotDuration, numSlots, maxMembers } = req.body || {};
 
   // Basic validation
   if (!start || !slotDuration || !numSlots || !maxMembers) {
-    return badReq(res, "Missing slot fields");
+    return badReq(res, 'Missing slot fields');
   }
 
   // Load sheet
-  const sheets = await read("signup_sheets.json");
-  const sheet = sheets.find(s => Number(s.signupSheetID) === signupSheetID);
-  if (!sheet) return badReq(res, "Signup sheet not found");
+  const sheets = await read('signup_sheets.json');
+  const sheet = sheets.find((s) => Number(s.signupSheetID) === signupSheetID);
+  if (!sheet) return badReq(res, 'Signup sheet not found');
 
   const sheetStart = new Date(sheet.notBefore);
-  const sheetEnd   = new Date(sheet.notAfter);
+  const sheetEnd = new Date(sheet.notAfter);
 
   const firstStart = new Date(start);
   if (isNaN(firstStart.getTime())) {
-    return badReq(res, "Invalid start date");
+    return badReq(res, 'Invalid start date');
   }
 
   // Validate first slot is in range
   if (firstStart < sheetStart || firstStart > sheetEnd) {
-    return badReq(res, "Slot start must be within sheet date range.");
+    return badReq(res, 'Slot start must be within sheet date range.');
   }
 
   // Load existing slots file
-  let slots = await read("slots.json");
+  let slots = await read('slots.json');
   const createdIDs = [];
+  const durationMin = Number(slotDuration);
+  const nSlots = Number(numSlots);
 
-  // Generate slots
-  const durationMs = Number(slotDuration) * 60000;
+  // Existing slots for this sheet
+  const existingForSheet = slots.filter(
+    (s) => Number(s.signupSheetID) === signupSheetID
+  );
 
-  for (let i = 0; i < Number(numSlots); i++) {
-    const current = new Date(firstStart.getTime() + i * durationMs);
+  // Pre-compute all new slot intervals and check for overlap
+  const newSlots = [];
+  for (let i = 0; i < nSlots; i++) {
+    const current = new Date(firstStart.getTime() + i * durationMin * 60000);
+    if (current > sheetEnd) break;
 
-    if (current > sheetEnd) break; // stop if beyond allowed window
+    const currentISO = current.toISOString();
 
-    const slotID = nextId(slots, "slotID");
+    // REQUIREMENT: if slot times overlap any existing slot, addition fails
+    const conflict = existingForSheet.some((s) =>
+      slotsOverlap(currentISO, durationMin, s.start, Number(s.slotDuration))
+    );
+    if (conflict) {
+      return badReq(res, 'New slots would overlap existing slots');
+    }
 
+    newSlots.push(start);
+  }
+
+  // If here, no overlap. Actually create & append.
+  for (const startISO of newSlots) {
+    const slotID = nextId(slots, 'slotID');
     const newSlot = {
       slotID,
       signupSheetID,
-      start: current.toISOString(),  // 🔥 ALWAYS store ISO
-      slotDuration: Number(slotDuration),
-      maxMembers: Number(maxMembers)
+      start: startISO,
+      slotDuration: durationMin,
+      maxMembers: Number(maxMembers),
     };
-
     slots.push(newSlot);
     createdIDs.push(slotID);
   }
 
-  await write("slots.json", slots);
-
+  await write('slots.json', slots);
   return ok(res, { created: createdIDs });
 });
 
 // TA: modify a slot
+// REQUIREMENTS:
+// - reject if new time overlaps other slots in same sheet
+// - reject if new maxMembers < existing signup count
 app.patch('/api/slots/:slotID', async (req, res) => {
   const slotID = Number(req.params.slotID);
   const { start, slotDuration, maxMembers } = req.body || {};
 
-  const slots = await loadSlots();
+  let slots = await loadSlots();
   const idx = slots.findIndex((s) => s.slotID === slotID);
   if (idx === -1) return badReq(res, `Slot ${slotID} not found`);
+
+  const original = slots[idx];
+
+  // We'll compute prospective new values first
+  let newStart = original.start;
+  let newDur = original.slotDuration;
+  let newMax = original.maxMembers;
 
   if (start) {
     const d = new Date(start);
     if (isNaN(d.getTime())) return badReq(res, 'Invalid start');
-    slots[idx].start = d.toISOString();
-    }
+    newStart = start;
+  }
+
   if (slotDuration != null) {
     const dur = Number(slotDuration);
     if (!inRange(dur, 1, 240)) return badReq(res, 'Invalid slotDuration');
-    slots[idx].slotDuration = dur;
+    newDur = dur;
   }
+
   if (maxMembers != null) {
     const maxM = Number(maxMembers);
     if (!inRange(maxM, 1, 99)) return badReq(res, 'Invalid maxMembers');
-    slots[idx].maxMembers = maxM;
+
+    // REQUIREMENT: new max must be >= existing signups
+    const signups = await loadSignups();
+    const count = signups.filter((su) => su.slotID === slotID).length;
+    if (maxM < count) {
+      return badReq(
+        res,
+        `maxMembers (${maxM}) cannot be less than existing signups (${count})`
+      );
+    }
+    newMax = maxM;
   }
+
+  // Check for overlap against other slots in same sheet
+  const sameSheet = slots.filter(
+    (s) => s.signupSheetID === original.signupSheetID && s.slotID !== slotID
+  );
+  const conflict = sameSheet.some((s) =>
+    slotsOverlap(newStart, newDur, s.start, s.slotDuration)
+  );
+  if (conflict) {
+    return badReq(res, 'New slot time overlaps an existing slot');
+  }
+
+  slots[idx].start = newStart;
+  slots[idx].slotDuration = newDur;
+  slots[idx].maxMembers = newMax;
 
   await saveSlots(slots);
   return ok(res, slots[idx]);
-});
-
-// TA: delete slot
-app.delete('/api/slots/:slotID', async (req, res) => {
-  const slotID = Number(req.params.slotID);
-  let slots = await loadSlots();
-  const before = slots.length;
-
-  slots = slots.filter((s) => s.slotID !== slotID);
-  await saveSlots(slots);
-
-  return ok(res, { deleted: before - slots.length });
 });
 
 // who is in this slot?
@@ -688,11 +871,28 @@ app.get('/api/slots/:slotID/members', async (req, res) => {
 app.get('/api/slots', async (req, res) => {
   const slots = await loadSlots();
 
-  slots.forEach(s => {
+  slots.forEach((s) => {
     s.start = toLocalDateTimeString(s.start); // Always consistent
   });
 
   return ok(res, slots);
+});
+
+// REQUIREMENT: If there are existing signups for that slot, deletion must fail.
+app.delete('/api/slots/:slotID', async (req, res) => {
+  const slotID = Number(req.params.slotID);
+
+  const signups = await loadSignups();
+  if (signups.some((s) => s.slotID === slotID)) {
+    return badReq(res, 'Cannot delete slot: existing signups present');
+  }
+
+  let slots = await loadSlots();
+  const before = slots.length;
+  slots = slots.filter((s) => s.slotID !== slotID);
+  await saveSlots(slots);
+
+  return ok(res, { deleted: before - slots.length });
 });
 
 // ======================================================
@@ -752,6 +952,7 @@ app.post('/api/signup', async (req, res) => {
     const newSignup = normalizeSignup({
       id: nextId(signups, 'id'),
       slotID: Number(slotID),
+      signupSheetID: Number(slot.signupSheetID),
       memberID: String(memberID),
     });
 
@@ -780,10 +981,12 @@ app.delete('/api/signup', async (req, res) => {
 
   const before = signups.length;
   signups = signups.filter(
-    (su) => !(su.slotID && su.memberID === mID && su.signupSheetID === sheetId)
+    (su) =>
+      !(
+        su.memberID === mID &&
+        Number(su.signupSheetID) === sheetId
+      )
   );
-  // if you don't store signupSheetID per signup, you might instead
-  // filter by slotID only; adjust if needed.
 
   await saveSignups(signups);
   return ok(res, { deleted: before - signups.length });
@@ -837,7 +1040,7 @@ app.get('/api/members/:memberID/slots', async (req, res) => {
 });
 
 // ======================================================
-//  GRADES
+//  GRADES + AUDIT
 // ======================================================
 
 app.get('/api/grades', async (req, res) => {
@@ -856,10 +1059,14 @@ app.get('/api/grades', async (req, res) => {
   return ok(res, filtered);
 });
 
-app.post('/api/grades', async (req, res) => {
+// REQUIREMENTS:
+// - When modifying an existing mark, comment is required.
+// - Comment is appended to previous comments (audit trail).
+// - Any successful change logs time + user (lastUpdatedAt / lastUpdatedBy).
+app.post('/api/grades', authRequired, async (req, res) => {
   const { memberID, signupSheetID } = req.body || {};
   const grade = Number(req.body.grade);
-  const comment = String(req.body.comment || '');
+  const comment = String(req.body.comment || '').trim();
   const grades = (await read('grades.json')) || [];
   const ts = new Date().toISOString();
 
@@ -876,33 +1083,115 @@ app.post('/api/grades', async (req, res) => {
       g.signupSheetID === Number(signupSheetID)
   );
   let originalGrade = null;
+  const isNew = !rec;
 
   if (!rec) {
+    // New grade
     rec = {
       memberID: String(memberID),
       signupSheetID: Number(signupSheetID),
       grade,
       comments: [],
+      lastUpdatedAt: ts,
+      lastUpdatedBy: req.member ? req.member.memberID : null,
     };
     grades.push(rec);
   } else {
+    // Modification: REQUIREMENT — must have a comment
+    if (!comment) {
+      return badReq(
+        res,
+        'Comment is required when modifying an existing grade'
+      );
+    }
     originalGrade = rec.grade;
     rec.grade = grade;
     if (!Array.isArray(rec.comments)) rec.comments = [];
+    rec.lastUpdatedAt = ts;
+    rec.lastUpdatedBy = req.member ? req.member.memberID : null;
   }
 
+  // Append new comment to previous comments (audit)
   if (comment) {
-    rec.comments.push({ ts, text: comment });
+    rec.comments.push({
+      ts,
+      text: comment,
+      by: req.member ? req.member.memberID : null,
+    });
   }
 
   await write('grades.json', grades);
-  return ok(res, { recorded: true, originalGrade, current: rec });
+  return ok(res, { recorded: true, originalGrade, current: rec, isNew });
 });
 
 // ======================================================
-//  CSV IMPORT (Admin panel)
+//  COURSE UPDATE RULES
 // ======================================================
 
+// REQUIREMENTS:
+// - If course has signup sheets, only courseName may change.
+// - If changing termCode/section, must stay unique.
+app.patch('/api/courses/:termCode/:section', async (req, res) => {
+  const termCode = Number(req.params.termCode);
+  const section = Number(req.params.section);
+  const { newTermCode, newSection, courseName } = req.body || {};
+
+  let courses = (await read('courses.json')) || [];
+  const idx = courses.findIndex(
+    (c) => c.termCode === termCode && c.section === section
+  );
+  if (idx === -1) return badReq(res, 'Course not found');
+
+  const sheets = await loadSheets();
+  const hasSheets = sheets.some(
+    (s) => s.termCode === termCode && s.section === section
+  );
+
+  // If there are signup sheets, only courseName can change
+  if (hasSheets) {
+    if (!courseName || !lenLe(courseName, 100)) {
+      return badReq(res, 'Invalid course name');
+    }
+    courses[idx].courseName = courseName;
+    await write('courses.json', courses);
+    return ok(res, courses[idx]);
+  }
+
+  // Otherwise, we MAY allow term/section change, but must keep uniqueness
+  const tNew = newTermCode != null ? Number(newTermCode) : termCode;
+  const sNew = newSection != null ? Number(newSection) : section;
+
+  if (!inRange(tNew, 1, 999999) || !inRange(sNew, 1, 999)) {
+    return badReq(res, 'Invalid term or section');
+  }
+  if (courseName && !lenLe(courseName, 100)) {
+    return badReq(res, 'Invalid course name');
+  }
+
+  const conflict = courses.some(
+    (c, i) => i !== idx && c.termCode === tNew && c.section === sNew
+  );
+  if (conflict) {
+    return badReq(res, 'Course with same term + section already exists');
+  }
+
+  courses[idx] = {
+    termCode: tNew,
+    section: sNew,
+    courseName: courseName || courses[idx].courseName,
+  };
+
+  await write('courses.json', courses);
+  return ok(res, courses[idx]);
+});
+
+// ======================================================
+//  CSV IMPORT (CourseManager / TA-safe)
+// ======================================================
+
+// REQUIREMENT:
+// - CSV upload can only create STUDENT records (no TA/Admin via CSV).
+// - If same memberID exists, we update their termCode/section (1 course at a time).
 app.post('/api/courses/:termCode/:section/upload', async (req, res) => {
   const termCode = Number(req.params.termCode);
   const section = Number(req.params.section);
@@ -915,16 +1204,22 @@ app.post('/api/courses/:termCode/:section/upload', async (req, res) => {
     return badReq(res, 'csv string is required');
   }
 
-  const lines = csv.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = csv
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
   if (lines.length <= 1) {
-    return badReq(res, 'CSV must include a header and at least one data row');
+    return badReq(
+      res,
+      'CSV must include a header and at least one data row'
+    );
   }
 
   const header = lines[0].split(',').map((h) => h.trim().toLowerCase());
   const idxMemberID = header.indexOf('memberid');
   const idxFirstName = header.indexOf('firstname');
   const idxLastName = header.indexOf('lastname');
-  const idxRole = header.indexOf('role');
+  // role column is ignored on purpose for TA safety
 
   if (idxMemberID === -1) {
     return badReq(res, 'CSV must include memberID column');
@@ -943,10 +1238,7 @@ app.post('/api/courses/:termCode/:section/upload', async (req, res) => {
       idxFirstName !== -1 ? cols[idxFirstName] || 'Unknown' : 'Unknown';
     const lastName =
       idxLastName !== -1 ? cols[idxLastName] || 'Unknown' : 'Unknown';
-    const roleRaw = idxRole !== -1 ? cols[idxRole] || 'student' : 'student';
-    const role = ['student', 'ta', 'admin'].includes(roleRaw)
-      ? roleRaw
-      : 'student';
+    const role = 'student'; // force student role via CSV
 
     let m = members.find((mm) => String(mm.memberID) === memberID);
     if (!m) {
@@ -964,6 +1256,7 @@ app.post('/api/courses/:termCode/:section/upload', async (req, res) => {
       members.push(m);
       imported++;
     } else {
+      // Move this existing user into this course
       m.termCode = termCode;
       m.section = section;
       imported++;
@@ -975,8 +1268,75 @@ app.post('/api/courses/:termCode/:section/upload', async (req, res) => {
 });
 
 // ======================================================
-//  START SERVER
+//  TA COURSE MEMBERSHIP (multi-course TAs)
 // ======================================================
+
+// List all courses where the logged-in TA teaches
+app.get('/api/my-courses', authRequired, requireRole('ta'), async (req, res) => {
+  const me = req.member;
+  const taCourses = await loadTaCourses();
+  const courses = await read('courses.json');
+
+  // Attach full course metadata including courseName
+  const enriched = taCourses
+    .filter((c) => c.memberID === me.memberID)
+    .map((c) => {
+      const base = courses.find(
+        (co) => co.termCode === c.termCode && co.section === c.section
+      );
+      return {
+        termCode: c.termCode,
+        section: c.section,
+        courseName: base?.courseName || "(Unnamed Course)",
+      };
+    });
+
+  return ok(res, enriched);
+});
+
+
+// Attach current TA to an existing course (they didn't create it themselves)
+app.post('/api/my-courses', authRequired, requireRole('ta'), async (req, res) => {
+  const me = req.member;
+  const { termCode, section } = req.body || {};
+
+  const t = Number(termCode);
+  const s = Number(section);
+
+  if (!inRange(t, 1, 999999) || !inRange(s, 1, 999)) {
+    return badReq(res, 'Invalid termCode or section');
+  }
+
+  const courses = await read('courses.json');
+  const course = courses.find((c) => c.termCode === t && c.section === s);
+  if (!course) {
+    return badReq(res, 'Course does not exist');
+  }
+
+  let taCourses = await loadTaCourses();
+
+  // IMPORTANT FIX: ensure consistent types
+  const exists = taCourses.some(
+    (c) =>
+      String(c.memberID) === String(me.memberID) &&
+      Number(c.termCode) === t &&
+      Number(c.section) === s
+  );
+
+  if (exists) {
+    return ok(res, { added: false, message: "Already TA for this course" });
+  }
+
+  taCourses.push({
+    memberID: String(me.memberID),
+    termCode: t,
+    section: s,
+  });
+
+  await saveTaCourses(taCourses);
+
+  return ok(res, { added: true });
+});
 
 ensureFiles().then(() => {
   const PORT = process.env.PORT || 3000;
