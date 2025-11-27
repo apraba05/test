@@ -312,6 +312,101 @@ app.post('/api/courses', async (req, res) => {
   return ok(res, { created: 1 });
 });
 
+// Update course (PATCH)
+// Handles renaming and moving (changing term/section)
+app.patch('/api/courses/:termCode/:section', async (req, res) => {
+  const termCode = Number(req.params.termCode);
+  const section = Number(req.params.section);
+
+  const { courseName, newTermCode, newSection } = req.body || {};
+
+  let courses = await read('courses.json');
+  const idx = courses.findIndex(
+    (c) => c.termCode === termCode && c.section === section
+  );
+  if (idx === -1) return badReq(res, 'Course not found');
+
+  const course = courses[idx];
+  let changed = false;
+
+  // 1. Rename
+  if (courseName && courseName !== course.courseName) {
+    if (!lenLe(courseName, 100)) return badReq(res, 'Course Name too long');
+    course.courseName = courseName;
+    changed = true;
+  }
+
+  // 2. Move (Change Term/Section)
+  if (
+    (newTermCode && Number(newTermCode) !== termCode) ||
+    (newSection && Number(newSection) !== section)
+  ) {
+    const nextTerm = newTermCode ? Number(newTermCode) : termCode;
+    const nextSection = newSection ? Number(newSection) : section;
+
+    if (!inRange(nextTerm, 1, 999999) || !inRange(nextSection, 1, 999)) {
+      return badReq(res, 'Invalid new term code or section');
+    }
+
+    // Check if target already exists
+    if (
+      courses.some(
+        (c) => c.termCode === nextTerm && c.section === nextSection
+      )
+    ) {
+      return badReq(res, 'Target course (term/section) already exists');
+    }
+
+    // Check for signup sheets (BLOCKER)
+    const sheets = await loadSheets();
+    const hasSheets = sheets.some(
+      (s) => s.termCode === termCode && s.section === section
+    );
+    if (hasSheets) {
+      return badReq(
+        res,
+        'Cannot change term/section: course has signup sheets. Delete them first or only rename the course.'
+      );
+    }
+
+    // Update Course
+    course.termCode = nextTerm;
+    course.section = nextSection;
+    changed = true;
+
+    // CASCADE UPDATE: Members
+    const members = await loadMembers();
+    let membersChanged = false;
+    members.forEach((m) => {
+      if (m.termCode === termCode && m.section === section) {
+        m.termCode = nextTerm;
+        m.section = nextSection;
+        membersChanged = true;
+      }
+    });
+    if (membersChanged) await saveMembers(members);
+
+    // CASCADE UPDATE: TA Courses
+    const taCourses = await loadTaCourses();
+    let taChanged = false;
+    taCourses.forEach((tc) => {
+      if (tc.termCode === termCode && tc.section === section) {
+        tc.termCode = nextTerm;
+        tc.section = nextSection;
+        taChanged = true;
+      }
+    });
+    if (taChanged) await saveTaCourses(taCourses);
+  }
+
+  if (changed) {
+    courses[idx] = course;
+    await write('courses.json', courses);
+  }
+
+  return ok(res, course);
+});
+
 // delete course
 // REQUIREMENT: If any signup sheet exists for this course, delete must fail.
 app.delete('/api/courses/:termCode/:section', async (req, res) => {
@@ -372,30 +467,30 @@ app.post('/api/courses/:termCode/:section/members', async (req, res) => {
 
     // REQUIREMENT: If username/member already exists in this course → fail for that row.
     // REQUIREMENT: If username/member already exists in this course → ignore
-const duplicate = all.find(
-  (x) =>
-    x.termCode === termCode &&
-    x.section === section &&
-    x.memberID === String(memberID)
-);
-if (duplicate) {
-  ignored.push({ memberID, reason: 'Already exists in course' });
-  continue;
-}
+    const duplicate = all.find(
+      (x) =>
+        x.termCode === termCode &&
+        x.section === section &&
+        x.memberID === String(memberID)
+    );
+    if (duplicate) {
+      ignored.push({ memberID, reason: 'Already exists in course' });
+      continue;
+    }
 
-// NEVER allow TA/Admin to be added as STUDENTS
-const isTAorAdmin = all.find(
-  (x) =>
-    x.memberID === String(memberID) &&
-    (x.role === 'ta' || x.role === 'admin')
-);
-if (isTAorAdmin) {
-  ignored.push({
-    memberID,
-    reason: 'Cannot add TA/Admin to course as a student',
-  });
-  continue;
-}
+    // NEVER allow TA/Admin to be added as STUDENTS
+    const isTAorAdmin = all.find(
+      (x) =>
+        x.memberID === String(memberID) &&
+        (x.role === 'ta' || x.role === 'admin')
+    );
+    if (isTAorAdmin) {
+      ignored.push({
+        memberID,
+        reason: 'Cannot add TA/Admin to course as a student',
+      });
+      continue;
+    }
 
 
     const safeRole = 'student'; // TA cannot create TA/Admin via this endpoint
@@ -429,6 +524,34 @@ app.post('/api/courses/:termCode/:section/members/delete', async (req, res) => {
   }
 
   let members = await loadMembers();
+
+  // REQUIREMENT: If member has signups, deletion must fail.
+  const sheets = await loadSheets();
+  const courseSheetIDs = sheets
+    .filter((s) => s.termCode === termCode && s.section === section)
+    .map((s) => s.signupSheetID);
+
+  if (courseSheetIDs.length > 0) {
+    const slots = await loadSlots();
+    const courseSlotIDs = slots
+      .filter((s) => courseSheetIDs.includes(s.signupSheetID))
+      .map((s) => s.slotID);
+
+    if (courseSlotIDs.length > 0) {
+      const signups = await loadSignups();
+      const conflict = signups.find(
+        (su) =>
+          courseSlotIDs.includes(su.slotID) && memberIDs.includes(su.memberID)
+      );
+
+      if (conflict) {
+        return badReq(
+          res,
+          `Cannot delete member ${conflict.memberID} because they have active signups.`
+        );
+      }
+    }
+  }
   const before = members.length;
   members = members.filter(
     (m) =>
@@ -483,7 +606,7 @@ app.post('/api/members', async (req, res) => {
   const passwordHash = await bcrypt.hash(password, 10);
 
   const newMember = normalizeMember({
-    memberID: String(Date.now()),
+    memberID: req.body.memberID || String(Date.now()),
     username,
     passwordHash,
     firstName,
@@ -502,12 +625,12 @@ app.post('/api/members', async (req, res) => {
     const taCourses = await loadTaCourses();
     const exists = taCourses.some(
       (c) =>
-        c.memberID === newMember.memberID &&
-        c.termCode === t &&
-        c.section === s
+        String(c.memberID) === String(newMember.memberID) &&
+        Number(c.termCode) === Number(t) &&
+        Number(c.section) === Number(s)
     );
     if (!exists) {
-      taCourses.push({ memberID: newMember.memberID, termCode: t, section: s });
+      taCourses.push({ memberID: newMember.memberID, termCode: Number(t), section: Number(s) });
       await saveTaCourses(taCourses);
     }
   }
@@ -549,6 +672,55 @@ app.post('/api/members/:id/reset-password', async (req, res) => {
   return ok(res, {});
 });
 
+// Change a user's role (admin only) — used to add/remove TAs
+app.patch(
+  '/api/members/:id/role',
+  authRequired,
+  requireRole('admin'),
+  async (req, res) => {
+    const id = String(req.params.id);
+    const { role } = req.body || {};
+
+    const allowedRoles = ['student', 'ta', 'admin'];
+    if (!allowedRoles.includes(role)) {
+      return badReq(res, 'Invalid role');
+    }
+
+    const members = await loadMembers();
+    const idx = members.findIndex((m) => String(m.memberID) === id);
+    if (idx === -1) return badReq(res, 'User not found');
+
+    const currentRole = members[idx].role;
+
+    // Safety: don't accidentally remove the last admin
+    if (
+      currentRole === 'admin' &&
+      role !== 'admin' &&
+      members.filter((m) => m.role === 'admin').length === 1
+    ) {
+      return badReq(res, 'Cannot remove the last administrator');
+    }
+
+    members[idx].role = role;
+
+    // If they become an admin, wipe course binding
+    if (role === 'admin') {
+      members[idx].termCode = null;
+      members[idx].section = null;
+    }
+
+    // If they are no longer a TA, clean up TA course mappings
+    if (role !== 'ta') {
+      let taCourses = await loadTaCourses();
+      taCourses = taCourses.filter((c) => String(c.memberID) !== id);
+      await saveTaCourses(taCourses);
+    }
+
+    await saveMembers(members);
+    return ok(res, normalizeMember(members[idx]));
+  }
+);
+
 // ======================================================
 //  SIGNUP SHEETS (Assignments)
 // ======================================================
@@ -580,6 +752,19 @@ app.post('/api/signup-sheets', async (req, res) => {
   }
 
   const sheets = await loadSheets();
+
+  // REQUIREMENT: Prevent duplicate assignment names for the same course
+  // REQUIREMENT: Prevent duplicate assignment names for the same course
+  const duplicate = sheets.find(
+    (sheet) =>
+      sheet.termCode === t &&
+      sheet.section === s &&
+      sheet.assignmentName.toLowerCase() === assignmentName.toLowerCase()
+  );
+  if (duplicate) {
+    return badReq(res, 'A signup sheet with this name already exists for this course');
+  }
+
   const signupSheetID = nextId(sheets, 'signupSheetID');
 
   const newSheet = normalizeSheet({
@@ -935,18 +1120,53 @@ app.post('/api/signup', async (req, res) => {
       return badReq(res, 'You are not enrolled in this course');
     }
 
-    const dup = signups.find(
-      (su) =>
-        su.slotID === Number(slotID) &&
-        String(su.memberID) === String(memberID)
-    );
-    if (dup) return badReq(res, 'Already signed up for this slot');
+    // REQUIREMENT: 1-hour lookahead
+    const now = Date.now();
+    const slotStart = new Date(slot.start).getTime();
+    const oneHour = 60 * 60 * 1000;
+    if (slotStart - now < oneHour) {
+      return badReq(res, 'Cannot sign up for a slot starting in less than 1 hour');
+    }
 
+    // REQUIREMENT: One signup per sheet
+    const existingInSheet = signups.find(
+      (su) =>
+        String(su.memberID) === String(memberID) &&
+        Number(su.signupSheetID) === Number(slot.signupSheetID)
+    );
+    if (existingInSheet) {
+      return badReq(res, 'You have already signed up for a slot in this assignment');
+    }
+
+    // Slot capacity check
     const inThisSlot = signups.filter(
       (su) => su.slotID === Number(slotID)
     );
     if (inThisSlot.length >= Number(slot.maxMembers)) {
       return badReq(res, 'Slot is full');
+    }
+
+    // 🔴 NEW: prevent overlapping slots for this member
+    const mySignups = signups.filter(
+      (su) => String(su.memberID) === String(memberID)
+    );
+
+    const hasOverlap = mySignups.some((su) => {
+      const otherSlot = slots.find((sl) => sl.slotID === su.slotID);
+      if (!otherSlot) return false;
+      return slotsOverlap(
+        slot.start,
+        Number(slot.slotDuration),
+        otherSlot.start,
+        Number(otherSlot.slotDuration)
+      );
+    });
+
+    if (hasOverlap) {
+      return badReq(
+        res,
+        'You already have another slot that overlaps with this time'
+      );
     }
 
     const newSignup = normalizeSignup({
@@ -968,16 +1188,38 @@ app.post('/api/signup', async (req, res) => {
   }
 });
 
-// student cancel signup (by sheet + member)
 app.delete('/api/signup', async (req, res) => {
-  const { signupSheetID, memberID } = req.body || {};
+  const signupSheetID = req.body?.signupSheetID || req.query?.signupSheetID;
+  const memberID = req.body?.memberID || req.query?.memberID;
   if (!signupSheetID || !memberID) {
     return badReq(res, 'signupSheetID and memberID required');
   }
 
   let signups = await loadSignups();
+  const slots = await loadSlots();
+
   const sheetId = Number(signupSheetID);
   const mID = String(memberID);
+
+  // Find all signups this member has in this sheet
+  const targets = signups.filter(
+    (su) => su.memberID === mID && Number(su.signupSheetID) === sheetId
+  );
+
+  const now = Date.now();
+  for (const su of targets) {
+    const slot = slots.find((s) => s.slotID === su.slotID);
+    if (slot) {
+      // REQUIREMENT: 2-hour lookahead for cancellation
+      const slotStart = new Date(slot.start).getTime();
+      const twoHours = 2 * 60 * 60 * 1000;
+      if (slotStart - now < twoHours) {
+        return badReq(res, 'Cannot cancel a slot starting in less than 2 hours');
+      }
+    }
+
+  }
+
 
   const before = signups.length;
   signups = signups.filter(
@@ -1001,15 +1243,32 @@ app.delete('/api/slots/:slotID/signups/:memberID', async (req, res) => {
     return badReq(res, 'Invalid slotID/memberID');
   }
 
-  let signups = await loadSignups();
+  const [signups, slots] = await Promise.all([
+    loadSignups(),
+    loadSlots(),
+  ]);
+
+  const slot = slots.find((s) => s.slotID === slotID);
+  if (slot) {
+    const now = Date.now();
+    const startMs = new Date(slot.start).getTime();
+    if (!isNaN(startMs) && startMs - now < 2 * 60 * 60 * 1000) {
+      return badReq(
+        res,
+        'Cannot leave slot less than 2 hours before it starts'
+      );
+    }
+  }
+
   const before = signups.length;
-  signups = signups.filter(
+  const filtered = signups.filter(
     (su) => !(su.slotID === slotID && su.memberID === memberID)
   );
 
-  await saveSignups(signups);
-  return ok(res, { deleted: before - signups.length });
+  await saveSignups(filtered);
+  return ok(res, { deleted: before - filtered.length });
 });
+
 
 // student "my slots"
 app.get('/api/members/:memberID/slots', async (req, res) => {
@@ -1063,128 +1322,112 @@ app.get('/api/grades', async (req, res) => {
 // - When modifying an existing mark, comment is required.
 // - Comment is appended to previous comments (audit trail).
 // - Any successful change logs time + user (lastUpdatedAt / lastUpdatedBy).
-app.post('/api/grades', authRequired, async (req, res) => {
-  const { memberID, signupSheetID } = req.body || {};
-  const grade = Number(req.body.grade);
-  const comment = String(req.body.comment || '').trim();
-  const grades = (await read('grades.json')) || [];
-  const ts = new Date().toISOString();
-
-  if (!Number.isFinite(grade) || grade < 0 || grade > 999) {
-    return badReq(res, 'Invalid grade');
-  }
-  if ([...comment].length > 500) {
-    return badReq(res, 'Comment is too long');
-  }
-
-  let rec = grades.find(
-    (g) =>
-      g.memberID === String(memberID) &&
-      g.signupSheetID === Number(signupSheetID)
-  );
-  let originalGrade = null;
-  const isNew = !rec;
-
-  if (!rec) {
-    // New grade
-    rec = {
-      memberID: String(memberID),
-      signupSheetID: Number(signupSheetID),
-      grade,
-      comments: [],
-      lastUpdatedAt: ts,
-      lastUpdatedBy: req.member ? req.member.memberID : null,
-    };
-    grades.push(rec);
-  } else {
-    // Modification: REQUIREMENT — must have a comment
-    if (!comment) {
-      return badReq(
-        res,
-        'Comment is required when modifying an existing grade'
-      );
-    }
-    originalGrade = rec.grade;
-    rec.grade = grade;
-    if (!Array.isArray(rec.comments)) rec.comments = [];
-    rec.lastUpdatedAt = ts;
-    rec.lastUpdatedBy = req.member ? req.member.memberID : null;
-  }
-
-  // Append new comment to previous comments (audit)
-  if (comment) {
-    rec.comments.push({
-      ts,
-      text: comment,
-      by: req.member ? req.member.memberID : null,
-    });
-  }
-
-  await write('grades.json', grades);
-  return ok(res, { recorded: true, originalGrade, current: rec, isNew });
-});
-
-// ======================================================
-//  COURSE UPDATE RULES
-// ======================================================
-
 // REQUIREMENTS:
-// - If course has signup sheets, only courseName may change.
-// - If changing termCode/section, must stay unique.
-app.patch('/api/courses/:termCode/:section', async (req, res) => {
-  const termCode = Number(req.params.termCode);
-  const section = Number(req.params.section);
-  const { newTermCode, newSection, courseName } = req.body || {};
+// - When modifying an existing mark, comment is required.
+// - Comment is appended to previous comments (audit trail).
+// - Any successful change logs time + user (lastUpdatedAt / lastUpdatedBy).
+app.post(
+  '/api/grades',
+  authRequired,
+  requireRole('ta', 'admin'),
+  async (req, res) => {
+    const {
+      memberID,
+      signupSheetID,
+      baseMark,
+      bonus,
+      penalty,
+    } = req.body || {};
 
-  let courses = (await read('courses.json')) || [];
-  const idx = courses.findIndex(
-    (c) => c.termCode === termCode && c.section === section
-  );
-  if (idx === -1) return badReq(res, 'Course not found');
+    const grade = Number(req.body.grade); // final mark after bonus/penalty
+    const comment = String(req.body.comment || '').trim();
 
-  const sheets = await loadSheets();
-  const hasSheets = sheets.some(
-    (s) => s.termCode === termCode && s.section === section
-  );
-
-  // If there are signup sheets, only courseName can change
-  if (hasSheets) {
-    if (!courseName || !lenLe(courseName, 100)) {
-      return badReq(res, 'Invalid course name');
+    if (!memberID || signupSheetID == null) {
+      return badReq(res, 'memberID and signupSheetID are required');
     }
-    courses[idx].courseName = courseName;
-    await write('courses.json', courses);
-    return ok(res, courses[idx]);
+
+    if (!Number.isFinite(grade) || grade < 0 || grade > 999) {
+      return badReq(res, 'Invalid grade');
+    }
+
+    // Optional fields: base mark, bonus, penalty
+    const base =
+      baseMark === null || baseMark === undefined
+        ? null
+        : Number(baseMark);
+    const bon =
+      bonus === null || bonus === undefined ? null : Number(bonus);
+    const pen =
+      penalty === null || penalty === undefined
+        ? null
+        : Number(penalty);
+
+    if ([...comment].length > 500) {
+      return badReq(res, 'Comment is too long');
+    }
+
+    const grades = (await read('grades.json')) || [];
+    const ts = new Date().toISOString();
+
+    let rec = grades.find(
+      (g) =>
+        g.memberID === String(memberID) &&
+        g.signupSheetID === Number(signupSheetID)
+    );
+    let originalGrade = null;
+    const isNew = !rec;
+
+    // Construct comment object if provided
+    const newCommentObj = comment
+      ? {
+        text: comment,
+        at: ts,
+        by: req.member ? req.member.memberID : null,
+      }
+      : null;
+
+    if (!rec) {
+      // New grade
+      rec = {
+        memberID: String(memberID),
+        signupSheetID: Number(signupSheetID),
+        baseMark: base,
+        bonus: bon,
+        penalty: pen,
+        grade, // final mark after bonus/penalty
+        comments: newCommentObj ? [newCommentObj] : [],
+        lastUpdatedAt: ts,
+        lastUpdatedBy: req.member ? req.member.memberID : null,
+      };
+      grades.push(rec);
+    } else {
+      // Modification: REQUIREMENT — must have a comment
+      if (!comment) {
+        return badReq(
+          res,
+          'Comment is required when modifying an existing grade'
+        );
+      }
+      originalGrade = rec.grade;
+
+      rec.baseMark = base;
+      rec.bonus = bon;
+      rec.penalty = pen;
+      rec.grade = grade;
+
+      if (!Array.isArray(rec.comments)) rec.comments = [];
+      if (newCommentObj) rec.comments.push(newCommentObj);
+
+      rec.lastUpdatedAt = ts;
+      rec.lastUpdatedBy = req.member ? req.member.memberID : null;
+    }
+
+
+
+    await write('grades.json', grades);
+    return ok(res, { recorded: true, originalGrade, current: rec, isNew });
   }
-
-  // Otherwise, we MAY allow term/section change, but must keep uniqueness
-  const tNew = newTermCode != null ? Number(newTermCode) : termCode;
-  const sNew = newSection != null ? Number(newSection) : section;
-
-  if (!inRange(tNew, 1, 999999) || !inRange(sNew, 1, 999)) {
-    return badReq(res, 'Invalid term or section');
-  }
-  if (courseName && !lenLe(courseName, 100)) {
-    return badReq(res, 'Invalid course name');
-  }
-
-  const conflict = courses.some(
-    (c, i) => i !== idx && c.termCode === tNew && c.section === sNew
-  );
-  if (conflict) {
-    return badReq(res, 'Course with same term + section already exists');
-  }
-
-  courses[idx] = {
-    termCode: tNew,
-    section: sNew,
-    courseName: courseName || courses[idx].courseName,
-  };
-
-  await write('courses.json', courses);
-  return ok(res, courses[idx]);
-});
-
+);
 // ======================================================
 //  CSV IMPORT (CourseManager / TA-safe)
 // ======================================================
@@ -1217,12 +1460,14 @@ app.post('/api/courses/:termCode/:section/upload', async (req, res) => {
 
   const header = lines[0].split(',').map((h) => h.trim().toLowerCase());
   const idxMemberID = header.indexOf('memberid');
+  const idxUsername = header.indexOf('username');
+  const idxPassword = header.indexOf('password');
   const idxFirstName = header.indexOf('firstname');
   const idxLastName = header.indexOf('lastname');
-  // role column is ignored on purpose for TA safety
 
-  if (idxMemberID === -1) {
-    return badReq(res, 'CSV must include memberID column');
+  // We need at least memberID OR username to identify the user
+  if (idxMemberID === -1 && idxUsername === -1) {
+    return badReq(res, 'CSV must include memberID or username column');
   }
 
   let members = await loadMembers();
@@ -1231,36 +1476,57 @@ app.post('/api/courses/:termCode/:section/upload', async (req, res) => {
   for (let i = 1; i < lines.length; i++) {
     const row = lines[i];
     const cols = row.split(',').map((c) => c.trim());
-    if (!cols[idxMemberID]) continue;
 
-    const memberID = String(cols[idxMemberID]);
-    const firstName =
-      idxFirstName !== -1 ? cols[idxFirstName] || 'Unknown' : 'Unknown';
-    const lastName =
-      idxLastName !== -1 ? cols[idxLastName] || 'Unknown' : 'Unknown';
-    const role = 'student'; // force student role via CSV
+    // Get identifiers
+    const memberID = idxMemberID !== -1 ? String(cols[idxMemberID] || '') : '';
+    const username = idxUsername !== -1 ? String(cols[idxUsername] || '') : '';
 
-    let m = members.find((mm) => String(mm.memberID) === memberID);
-    if (!m) {
-      m = normalizeMember({
-        memberID,
-        username: memberID,
-        firstName,
-        lastName,
-        role,
-        passwordHash: null,
-        termCode,
-        section,
-        mustChangePassword: false,
-      });
-      members.push(m);
-      imported++;
-    } else {
-      // Move this existing user into this course
-      m.termCode = termCode;
-      m.section = section;
-      imported++;
+    if (!memberID && !username) continue;
+
+    // Check if exists
+    let exists = false;
+    if (memberID) {
+      exists = members.some(m => String(m.memberID) === memberID);
     }
+    if (!exists && username) {
+      exists = members.some(m => String(m.username).toLowerCase() === username.toLowerCase());
+    }
+
+    // REQUIREMENT: Only add NEW members. Skip existing.
+    if (exists) {
+      continue;
+    }
+
+    // Prepare new member
+    const firstName = idxFirstName !== -1 ? cols[idxFirstName] || 'Unknown' : 'Unknown';
+    const lastName = idxLastName !== -1 ? cols[idxLastName] || 'Unknown' : 'Unknown';
+    const rawPassword = idxPassword !== -1 ? cols[idxPassword] : null;
+
+    // Hash password if provided, else empty (or could set default)
+    let passwordHash = null;
+    if (rawPassword) {
+      passwordHash = await bcrypt.hash(rawPassword, 10);
+    }
+
+    // If memberID missing, generate one or use username? 
+    // Let's use username as fallback for memberID if numeric, else timestamp
+    const finalMemberID = memberID || String(Date.now() + Math.floor(Math.random() * 1000));
+    const finalUsername = username || finalMemberID;
+
+    const newMember = normalizeMember({
+      memberID: finalMemberID,
+      username: finalUsername,
+      firstName,
+      lastName,
+      role: 'student',
+      passwordHash,
+      termCode,
+      section,
+      mustChangePassword: !!rawPassword, // if we set a password, maybe force change? or not. Let's say yes.
+    });
+
+    members.push(newMember);
+    imported++;
   }
 
   await saveMembers(members);

@@ -57,9 +57,23 @@ export default function LandingPage() {
         slots, view their bookings, and see their grades.
       </p>
 
-      <p>
-        <Link to="/login">Go to Login</Link>
-      </p>
+      <div style={{ marginTop: "20px" }}>
+        <Link
+          to="/login"
+          style={{
+            display: "inline-block",
+            backgroundColor: "#1a73e8",
+            color: "white",
+            padding: "10px 20px",
+            borderRadius: "4px",
+            textDecoration: "none",
+            fontWeight: "bold",
+            fontSize: "16px"
+          }}
+        >
+          Login
+        </Link>
+      </div>
 
       <hr />
 

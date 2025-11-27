@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
 import api from "../../api/http";
 import CoursesPanel from "./CoursesPanel";
+import { useAuth } from "../../auth/AuthContext";
+import { useNavigate } from "react-router-dom";
+import CourseManager from "../ta/CourseManager";
 
 export default function AdminDashboard() {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
   const [users, setUsers] = useState([]);
   const [form, setForm] = useState({
     username: "",
@@ -14,13 +19,32 @@ export default function AdminDashboard() {
     section: ""
   });
 
+  // Admin Course Management State
+  const [adminCourses, setAdminCourses] = useState([]);
+  const [activeCourse, setActiveCourse] = useState(null);
+
   async function loadUsers() {
     const res = await api.get("/members");
     setUsers(res.data.data);
   }
 
+  async function loadCourses() {
+    try {
+      const res = await api.get("/courses");
+      setAdminCourses(res.data?.data || []);
+    } catch (err) {
+      console.error("Failed to load courses", err);
+    }
+  }
+
+  function handleLogout() {
+    logout();
+    navigate("/login");
+  }
+
   useEffect(() => {
     loadUsers();
+    loadCourses();
   }, []);
 
   async function createUser(e) {
@@ -62,7 +86,59 @@ export default function AdminDashboard() {
 
   return (
     <div>
-      <h1>Admin Dashboard</h1>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
+        <h1>Admin Dashboard</h1>
+        <div style={{ display: "flex", gap: "10px" }}>
+          <button onClick={() => navigate("/change-password")}>Change Password</button>
+          <button
+            onClick={handleLogout}
+            style={{ background: "#d9534f", color: "white" }}
+          >
+            Logout
+          </button>
+        </div>
+      </div>
+
+      <hr />
+
+      {/* COURSE MANAGEMENT SECTION */}
+      <div style={{ padding: "20px", border: "1px solid #ccc", margin: "20px 0", background: "#f9f9f9" }}>
+        <h2>Course Management</h2>
+        <p>Select a course to manage as if you were a TA.</p>
+        <select
+          value={activeCourse ? `${activeCourse.termCode}-${activeCourse.section}` : ""}
+          onChange={(e) => {
+            const val = e.target.value;
+            if (!val) {
+              setActiveCourse(null);
+              return;
+            }
+            const [t, s] = val.split("-");
+            const found = adminCourses.find(c => String(c.termCode) === t && String(c.section) === s);
+            setActiveCourse(found || null);
+          }}
+          style={{ padding: "8px", fontSize: "16px", width: "100%", marginBottom: "20px" }}
+        >
+          <option value="">-- Select a Course to Manage --</option>
+          {adminCourses.map(c => (
+            <option key={`${c.termCode}-${c.section}`} value={`${c.termCode}-${c.section}`}>
+              {c.courseName} ({c.termCode} / {c.section})
+            </option>
+          ))}
+        </select>
+
+        {activeCourse && (
+          <CourseManager
+            user={{ role: 'admin' }}
+            activeCourse={activeCourse}
+            setActiveCourse={setActiveCourse}
+            reloadCourses={loadCourses}
+            taCourses={adminCourses} // pass all courses as "taCourses" so list appears
+          />
+        )}
+      </div>
+
+      <hr />
 
       <h2>Create User</h2>
       <form onSubmit={createUser} style={{ padding: "20px", border: "1px solid #ccc" }}>

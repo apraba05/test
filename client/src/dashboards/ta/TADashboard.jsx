@@ -1,8 +1,12 @@
 // client/src/ta/TADashboard.jsx
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import api from "../../api/http.js";
 import { useAuth } from "../../auth/AuthContext";
 import CourseManager from "./CourseManager.jsx";
+import { useNavigate } from "react-router-dom";
+
+
+
 
 // Simple date/time formatting
 function formatDateTime(value) {
@@ -12,7 +16,49 @@ function formatDateTime(value) {
   return d.toLocaleString();
 }
 
+function formatShortDate(value) {
+  if (!value) return "";
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return value;
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+// Find "current" slot based on time (within slot, else nearest upcoming, else last)
+function pickCurrentSlot(slots) {
+  if (!Array.isArray(slots) || slots.length === 0) return null;
+  const enriched = slots
+    .map((s) => {
+      const startMs = new Date(s.start).getTime();
+      if (isNaN(startMs)) return null;
+      const endMs = startMs + Number(s.slotDuration || 0) * 60000;
+      return { ...s, startMs, endMs };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.startMs - b.startMs);
+
+  if (enriched.length === 0) return null;
+  const now = Date.now();
+
+  // inside some slot
+  const within = enriched.filter((s) => s.startMs <= now && now <= s.endMs);
+  if (within.length > 0) return within[0];
+
+  // upcoming
+  const upcoming = enriched.filter((s) => s.startMs > now);
+  if (upcoming.length > 0) return upcoming[0];
+
+  // otherwise last slot
+  return enriched[enriched.length - 1];
+}
+
 export default function TADashboard() {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
   const { user } = useAuth(); // TA info from token
 
   // ---------- COURSES (multi-course TA) ----------
@@ -49,9 +95,32 @@ export default function TADashboard() {
     maxMembers: "",
   });
 
+  // ---------- SLOT MEMBERS / GRADING ----------
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [slotMembers, setSlotMembers] = useState([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
+
+  // grading mode
+  const [gradingMode, setGradingMode] = useState(false);
+  const [gradesByMember, setGradesByMember] = useState({});
+  const [gradeModal, setGradeModal] = useState({
+    open: false,
+    member: null,
+    existingGrade: null,
+    baseMark: "",
+    bonus: "",
+    penalty: "",
+    finalMark: "",
+    comment: "",
+  });
+  const [auditModal, setAuditModal] = useState({
+    open: false,
+    member: null,
+    grade: null,
+  });
+
+  // cache of all members (for TA name in audit log)
+  const [membersIndex, setMembersIndex] = useState({});
 
   // ---------- STYLES ----------
   const sectionStyle = {
@@ -79,39 +148,75 @@ export default function TADashboard() {
     marginRight: "4px",
   };
 
+  const dangerButtonStyle = {
+    ...smallButtonStyle,
+    backgroundColor: "#c62828",
+    borderColor: "#c62828",
+  };
+
   // =====================================================================
-//  LOAD TA COURSES
-// =====================================================================
-async function loadMyCourses() {
-  setLoadingCourses(true);
-  try {
-    const res = await api.get("/my-courses");
+  //  LOAD TA COURSES
+  // =====================================================================
+  async function loadMyCourses() {
+    setLoadingCourses(true);
+    try {
+      const res = await api.get("/my-courses");
+      const rows = res.data?.data ?? [];
+      const list = Array.isArray(rows) ? rows : [];
 
-    // ✅ Backend returns { ok: true, data: [...] }
-    const rows = res.data?.data ?? [];
-    const list = Array.isArray(rows) ? rows : [];
+      setTaCourses(list);
 
-    setTaCourses(list);
-
-    // ✅ If nothing selected yet, pick the first course
-    if (!activeCourse && list.length > 0) {
-      setActiveCourse(list[0]);
+      if (!activeCourse && list.length > 0) {
+        setActiveCourse(list[0]);
+      }
+    } catch (err) {
+      console.error("Error loading TA courses:", err);
+      setTaCourses([]);
+    } finally {
+      setLoadingCourses(false);
     }
-  } catch (err) {
-    console.error("Error loading TA courses:", err);
-    setTaCourses([]);
-  } finally {
-    setLoadingCourses(false);
   }
-}
 
-  
+
+  function handleLogout() {
+    logout();
+    navigate("/login");
+  }
+
   useEffect(() => {
     if (user?.memberID) {
       loadMyCourses();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.memberID]);
+
+  // =====================================================================
+  //  MEMBERS INDEX (for TA names in audit)
+  // =====================================================================
+  async function loadMembersIndex() {
+    try {
+      const res = await api.get("/members");
+      const rows = res.data?.data ?? res.data ?? [];
+      const idx = {};
+      (Array.isArray(rows) ? rows : []).forEach((m) => {
+        idx[String(m.memberID)] = m;
+      });
+      setMembersIndex(idx);
+    } catch (err) {
+      console.error("Error loading members index:", err);
+    }
+  }
+
+  useEffect(() => {
+    // Only load once we are on TA dashboard
+    loadMembersIndex();
+  }, []);
+
+  function getMemberNameById(id) {
+    const m = membersIndex[String(id)];
+    if (!m) return id || "";
+    return `${m.firstName || ""} ${m.lastName || ""}`.trim() || id;
+  }
 
   // =====================================================================
   //  LOAD SIGN-UP SHEETS FOR ACTIVE COURSE
@@ -121,6 +226,7 @@ async function loadMyCourses() {
     setSlots([]);
     setSelectedSlot(null);
     setSlotMembers([]);
+    setGradesByMember({});
     setLoadingSheets(true);
 
     try {
@@ -141,7 +247,6 @@ async function loadMyCourses() {
     }
   }
 
-  // Reload sheets whenever active course changes
   useEffect(() => {
     if (activeCourse) {
       loadSheetsForActiveCourse(activeCourse);
@@ -189,8 +294,7 @@ async function loadMyCourses() {
         notAfter,
       };
 
-      const res = await api.post("/signup-sheets", body);
-      console.log("Created sheet:", res.data);
+      await api.post("/signup-sheets", body);
       alert("Signup sheet created.");
 
       setNewSheet({ assignmentName: "", notBefore: "", notAfter: "" });
@@ -199,7 +303,7 @@ async function loadMyCourses() {
       console.error("Error creating sheet:", err);
       alert(
         "Error creating sign-up sheet: " +
-          (err.response?.data?.error || err.message)
+        (err.response?.data?.error || err.message)
       );
     }
   }
@@ -213,12 +317,20 @@ async function loadMyCourses() {
     setSelectedSheet(sheet);
     setSelectedSlot(null);
     setSlotMembers([]);
+    setGradesByMember({});
     setLoadingSlots(true);
 
     try {
-      const res = await api.get(`/signup-sheets/${sheet.signupSheetID}/slots`);
+      const res = await api.get(
+        `/signup-sheets/${sheet.signupSheetID}/slots`
+      );
       const rows = res.data?.data ?? res.data ?? [];
-      setSlots(Array.isArray(rows) ? rows : []);
+      const sorted = (Array.isArray(rows) ? rows : []).slice().sort((a, b) => {
+        const aT = new Date(a.start).getTime();
+        const bT = new Date(b.start).getTime();
+        return aT - bT;
+      });
+      setSlots(sorted);
     } catch (err) {
       console.error("Error loading slots:", err);
       setSlots([]);
@@ -226,6 +338,20 @@ async function loadMyCourses() {
       setLoadingSlots(false);
     }
   }
+
+  // For grading mode: compute "current slot" when slots change
+  const currentSlotFromTime = useMemo(
+    () => pickCurrentSlot(slots),
+    [slots]
+  );
+
+  useEffect(() => {
+    if (gradingMode && currentSlotFromTime) {
+      setSelectedSlot(currentSlotFromTime);
+      loadMembersForSlot(currentSlotFromTime, { keepGrading: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gradingMode, currentSlotFromTime]);
 
   // =====================================================================
   //  ADD SLOTS TO CURRENT SHEET
@@ -249,7 +375,9 @@ async function loadMyCourses() {
     const sheetEnd = new Date(selectedSheet.notAfter);
 
     if (startDt < sheetStart || startDt > sheetEnd) {
-      alert("Slot start must be between the signup sheet's Start and End time.");
+      alert(
+        "Slot start must be between the signup sheet's Start and End time."
+      );
       return;
     }
 
@@ -279,15 +407,33 @@ async function loadMyCourses() {
       console.error("Error adding slots:", err);
       alert(
         "Error adding slots: " +
-          (err.response?.data?.error || err.message)
+        (err.response?.data?.error || err.message)
       );
     }
   }
 
   // =====================================================================
-  //  LOAD MEMBERS FOR SELECTED SLOT
+  //  LOAD MEMBERS FOR SELECTED SLOT + GRADES FOR SHEET
   // =====================================================================
-  async function loadMembersForSlot(slot) {
+  async function loadGradesForSheet(sheet) {
+    if (!sheet) return;
+    try {
+      const res = await api.get(
+        `/grades?signupSheetID=${sheet.signupSheetID}`
+      );
+      const rows = res.data?.data ?? res.data ?? [];
+      const map = {};
+      (Array.isArray(rows) ? rows : []).forEach((g) => {
+        map[String(g.memberID)] = g;
+      });
+      setGradesByMember(map);
+    } catch (err) {
+      console.error("Error loading grades for sheet:", err);
+      setGradesByMember({});
+    }
+  }
+
+  async function loadMembersForSlot(slot, options = {}) {
     setSelectedSlot(slot);
     setLoadingMembers(true);
     setSlotMembers([]);
@@ -296,6 +442,11 @@ async function loadMyCourses() {
       const res = await api.get(`/slots/${slot.slotID}/members`);
       const rows = res.data?.data ?? res.data ?? [];
       setSlotMembers(Array.isArray(rows) ? rows : []);
+
+      // Also refresh grades for current sheet
+      if (selectedSheet) {
+        await loadGradesForSheet(selectedSheet);
+      }
     } catch (err) {
       console.error("Error loading slot members:", err);
       setSlotMembers([]);
@@ -340,7 +491,12 @@ async function loadMyCourses() {
       await api.patch(`/slots/${slotID}`, body);
       alert("Slot updated.");
 
-      setEditSlot({ slotID: null, start: "", slotDuration: "", maxMembers: "" });
+      setEditSlot({
+        slotID: null,
+        start: "",
+        slotDuration: "",
+        maxMembers: "",
+      });
       if (selectedSheet) {
         await loadSlotsForSheet(selectedSheet);
       }
@@ -348,7 +504,7 @@ async function loadMyCourses() {
       console.error("Error updating slot:", err);
       alert(
         "Error updating slot: " +
-          (err.response?.data?.error || err.message)
+        (err.response?.data?.error || err.message)
       );
     }
   }
@@ -367,56 +523,22 @@ async function loadMyCourses() {
       console.error("Error deleting slot:", err);
       alert(
         "Error deleting slot: " +
-          (err.response?.data?.error || err.message)
+        (err.response?.data?.error || err.message)
       );
     }
   }
 
   // =====================================================================
-  //  GRADE A STUDENT IN THE CURRENT SHEET (simple version)
-//  (backend still enforces comment rules etc.)
-// =====================================================================
-  async function gradeStudent(member) {
-    if (!selectedSheet) {
-      alert("No signup sheet selected.");
-      return;
-    }
-
-    const gradeStr = prompt(
-      `Enter grade for ${member.firstName} ${member.lastName} (0–999):`
-    );
-    if (gradeStr == null) return;
-
-    const grade = Number(gradeStr);
-    if (!Number.isFinite(grade) || grade < 0 || grade > 999) {
-      alert("Invalid grade.");
-      return;
-    }
-
-    const comment = prompt("Optional comment (required when modifying):") || "";
-
-    try {
-      const res = await api.post("/grades", {
-        memberID: member.memberID,
-        signupSheetID: selectedSheet.signupSheetID,
-        grade,
-        comment,
-      });
-      console.log("Saved grade:", res.data);
-      alert("Grade saved.");
-    } catch (err) {
-      console.error("Error saving grade:", err);
-      alert(
-        "Error saving grade: " +
-          (err.response?.data?.error || err.message)
-      );
-    }
-  }
-
+  //  DELETE SIGNUP SHEET (blocked by slots/signups via backend)
+  // =====================================================================
   async function deleteSheet(sheet) {
-    if (!window.confirm(`Delete signup sheet "${sheet.assignmentName}" (ID ${sheet.signupSheetID})?`))
+    if (
+      !window.confirm(
+        `Delete signup sheet "${sheet.assignmentName}" (ID ${sheet.signupSheetID})?`
+      )
+    )
       return;
-  
+
     try {
       await api.delete(`/signup-sheets/${sheet.signupSheetID}`);
       alert("Signup sheet deleted.");
@@ -425,17 +547,186 @@ async function loadMyCourses() {
       alert(err.response?.data?.error || "Failed to delete signup sheet");
     }
   }
-  
+
+  // =====================================================================
+  //  GRADING MODE HELPERS
+  // =====================================================================
+  function openGradeModal(member) {
+    if (!selectedSheet) {
+      alert("No signup sheet selected.");
+      return;
+    }
+    const existing = gradesByMember[String(member.memberID)] || null;
+
+    const base = existing?.baseMark ?? existing?.grade ?? 0;
+    const bonus = existing?.bonus ?? 0;
+    const penalty = existing?.penalty ?? 0;
+    const finalMark =
+      existing?.grade ??
+      Math.max(
+        0,
+        Number(base || 0) + Number(bonus || 0) - Number(penalty || 0)
+      );
+
+    setGradeModal({
+      open: true,
+      member,
+      existingGrade: existing,
+      baseMark: base === null ? "" : String(base),
+      bonus: bonus === null ? "" : String(bonus),
+      penalty: penalty === null ? "" : String(penalty),
+      finalMark: String(finalMark),
+      comment: "",
+    });
+  }
+
+  function closeGradeModal() {
+    setGradeModal((g) => ({ ...g, open: false }));
+  }
+
+  async function saveGradeFromModal() {
+    if (!selectedSheet || !gradeModal.member) return;
+
+    const isEditing = !!gradeModal.existingGrade;
+
+    const base = gradeModal.baseMark === "" ? 0 : Number(gradeModal.baseMark);
+    const bonus = gradeModal.bonus === "" ? 0 : Number(gradeModal.bonus);
+    const penalty =
+      gradeModal.penalty === "" ? 0 : Number(gradeModal.penalty);
+
+    if (
+      !Number.isFinite(base) ||
+      !Number.isFinite(bonus) ||
+      !Number.isFinite(penalty)
+    ) {
+      alert("Base, bonus, and penalty must be numbers.");
+      return;
+    }
+
+    let finalMark =
+      gradeModal.finalMark === ""
+        ? base + bonus - penalty
+        : Number(gradeModal.finalMark);
+
+    if (!Number.isFinite(finalMark)) {
+      alert("Final mark must be a number.");
+      return;
+    }
+
+    if (finalMark < 0 || finalMark > 999) {
+      alert("Final mark must be between 0 and 999.");
+      return;
+    }
+
+    const comment = gradeModal.comment.trim();
+
+    // REQUIREMENT: when modifying existing grade, comment is required.
+    if (isEditing && !comment) {
+      alert(
+        "A comment is required when modifying an existing grade. " +
+        "The form stays open so you can add it."
+      );
+      return;
+    }
+
+    const body = {
+      memberID: gradeModal.member.memberID,
+      signupSheetID: selectedSheet.signupSheetID,
+      baseMark: base,
+      bonus,
+      penalty,
+      grade: finalMark,
+      comment,
+    };
+
+    try {
+      await api.post("/grades", body);
+      alert("Grade saved.");
+
+      // refresh grades for this sheet & keep modal open/closed?
+      await loadGradesForSheet(selectedSheet);
+      closeGradeModal();
+    } catch (err) {
+      console.error("Error saving grade:", err);
+      alert(
+        "Error saving grade: " +
+        (err.response?.data?.error || err.message)
+      );
+    }
+  }
+
+  function openAuditModal(member) {
+    if (!selectedSheet) return;
+    const grade = gradesByMember[String(member.memberID)] || null;
+    if (!grade) {
+      alert("This student has no grade yet for this sheet.");
+      return;
+    }
+    setAuditModal({
+      open: true,
+      member,
+      grade,
+    });
+  }
+
+  function closeAuditModal() {
+    setAuditModal((a) => ({ ...a, open: false }));
+  }
+
+  // slot navigation in grading mode
+  function goToAdjacentSlot(direction) {
+    if (!selectedSheet || slots.length === 0) return;
+    if (!selectedSlot) {
+      const cur = currentSlotFromTime;
+      if (cur) {
+        setSelectedSlot(cur);
+        loadMembersForSlot(cur, { keepGrading: true });
+      }
+      return;
+    }
+
+    const sorted = slots.slice().sort((a, b) => {
+      const aT = new Date(a.start).getTime();
+      const bT = new Date(b.start).getTime();
+      return aT - bT;
+    });
+
+    const idx = sorted.findIndex(
+      (s) => s.slotID === selectedSlot.slotID
+    );
+    if (idx === -1) return;
+
+    let nextIdx = idx + direction;
+    if (nextIdx < 0 || nextIdx >= sorted.length) {
+      return; // stop at ends (no wrap)
+    }
+    const nextSlot = sorted[nextIdx];
+    setSelectedSlot(nextSlot);
+    loadMembersForSlot(nextSlot, { keepGrading: true });
+  }
 
   // =====================================================================
   //  RENDER
   // =====================================================================
   return (
     <div style={{ padding: "20px" }}>
-      <h1>TA Dashboard</h1>
-      <p>
-        Logged in as <b>{user?.firstName} {user?.lastName}</b> ({user?.role})
-      </p>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px" }}>
+        <div>
+          <h1>TA Dashboard</h1>
+          <p>
+            Logged in as <b>{user?.firstName} {user?.lastName}</b> ({user?.role})
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "10px" }}>
+          <button onClick={() => navigate("/change-password")}>Change Password</button>
+          <button
+            onClick={handleLogout}
+            style={{ background: "#d9534f", color: "white" }}
+          >
+            Logout
+          </button>
+        </div>
+      </div>
 
       {/* ---------- ACTIVE COURSE SELECTOR ---------- */}
       <section style={{ ...sectionStyle, marginTop: "20px" }}>
@@ -446,34 +737,6 @@ async function loadMyCourses() {
           <p>No courses where you are a TA yet.</p>
         ) : (
           <>
-            <label>
-              Select course:{" "}
-              <select
-                value={
-                  activeCourse
-                    ? `${activeCourse.termCode}:${activeCourse.section}`
-                    : ""
-                }
-                onChange={(e) => {
-                  const [tStr, sStr] = e.target.value.split(":");
-                  const t = Number(tStr);
-                  const s = Number(sStr);
-                  const found = taCourses.find(
-                    (c) => c.termCode === t && c.section === s
-                  );
-                  setActiveCourse(found || null);
-                }}
-              >
-                {taCourses.map((c) => (
-                  <option
-                    key={`${c.termCode}-${c.section}`}
-                    value={`${c.termCode}:${c.section}`}
-                  >
-                    {c.termCode} / {c.section} — {c.courseName}
-                  </option>
-                ))}
-              </select>
-            </label>
             {activeCourse && (
               <p style={{ marginTop: "6px" }}>
                 Currently managing:{" "}
@@ -485,13 +748,27 @@ async function loadMyCourses() {
             )}
           </>
         )}
+
+        <div style={{ marginTop: "10px" }}>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <input
+              type="checkbox"
+              checked={gradingMode}
+              onChange={(e) => setGradingMode(e.target.checked)}
+            />
+            <span>
+              Grading mode (enables current slot, previous/next slot, and full
+              marks UI)
+            </span>
+          </label>
+        </div>
       </section>
 
       {/* ---------- MAIN GRID ---------- */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "1fr 1fr 1fr",
+          gridTemplateColumns: "1.1fr 1fr 1.2fr",
           gap: "10px",
           alignItems: "flex-start",
           marginTop: "10px",
@@ -516,7 +793,10 @@ async function loadMyCourses() {
                   placeholder="Assignment Name"
                   value={newSheet.assignmentName}
                   onChange={(e) =>
-                    setNewSheet({ ...newSheet, assignmentName: e.target.value })
+                    setNewSheet({
+                      ...newSheet,
+                      assignmentName: e.target.value,
+                    })
                   }
                   required
                 />
@@ -526,7 +806,10 @@ async function loadMyCourses() {
                     type="datetime-local"
                     value={newSheet.notBefore}
                     onChange={(e) =>
-                      setNewSheet({ ...newSheet, notBefore: e.target.value })
+                      setNewSheet({
+                        ...newSheet,
+                        notBefore: e.target.value,
+                      })
                     }
                     required
                   />
@@ -537,7 +820,10 @@ async function loadMyCourses() {
                     type="datetime-local"
                     value={newSheet.notAfter}
                     onChange={(e) =>
-                      setNewSheet({ ...newSheet, notAfter: e.target.value })
+                      setNewSheet({
+                        ...newSheet,
+                        notAfter: e.target.value,
+                      })
                     }
                     required
                   />
@@ -546,6 +832,8 @@ async function loadMyCourses() {
                   Create Sheet
                 </button>
               </form>
+
+
             </>
           )}
 
@@ -577,21 +865,19 @@ async function loadMyCourses() {
                     <td>{formatDateTime(s.notBefore)}</td>
                     <td>{formatDateTime(s.notAfter)}</td>
                     <td>
-  <button
-    style={smallButtonStyle}
-    onClick={() => loadSlotsForSheet(s)}
-  >
-    Slots
-  </button>
-
-  <button
-    style={{ ...smallButtonStyle, backgroundColor: "red", borderColor: "red" }}
-    onClick={() => deleteSheet(s)}
-  >
-    Delete
-  </button>
-</td>
-
+                      <button
+                        style={smallButtonStyle}
+                        onClick={() => loadSlotsForSheet(s)}
+                      >
+                        Slots
+                      </button>
+                      <button
+                        style={dangerButtonStyle}
+                        onClick={() => deleteSheet(s)}
+                      >
+                        Delete
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -658,7 +944,10 @@ async function loadMyCourses() {
                   placeholder="Max Members per Slot"
                   value={addSlot.maxMembers}
                   onChange={(e) =>
-                    setAddSlot({ ...addSlot, maxMembers: e.target.value })
+                    setAddSlot({
+                      ...addSlot,
+                      maxMembers: e.target.value,
+                    })
                   }
                   required
                 />
@@ -673,54 +962,77 @@ async function loadMyCourses() {
               ) : slots.length === 0 ? (
                 <p>No slots for this sheet yet.</p>
               ) : (
-                <table
-                  border="1"
-                  cellPadding="4"
-                  style={{ width: "100%", fontSize: "13px" }}
-                >
-                  <thead>
-                    <tr>
-                      <th>ID</th>
-                      <th>Start</th>
-                      <th>Duration</th>
-                      <th>Max</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {slots.map((slot) => (
-                      <tr key={slot.slotID}>
-                        <td>{slot.slotID}</td>
-                        <td>{formatDateTime(slot.start)}</td>
-                        <td>{slot.slotDuration}</td>
-                        <td>{slot.maxMembers}</td>
-                        <td>
-                          <button
-                            style={smallButtonStyle}
-                            onClick={() => loadMembersForSlot(slot)}
-                          >
-                            Students
-                          </button>
-                          <button
-                            style={smallButtonStyle}
-                            onClick={() => startEditSlot(slot)}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            style={smallButtonStyle}
-                            onClick={() => handleDeleteSlot(slot)}
-                          >
-                            Delete
-                          </button>
-                        </td>
+                <>
+                  {gradingMode && currentSlotFromTime && (
+                    <p style={{ fontSize: "13px", marginBottom: "6px" }}>
+                      Current slot based on time:{" "}
+                      <b>{currentSlotFromTime.slotID}</b> (
+                      {formatShortDate(currentSlotFromTime.start)})
+                    </p>
+                  )}
+                  <table
+                    border="1"
+                    cellPadding="4"
+                    style={{ width: "100%", fontSize: "13px" }}
+                  >
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>ID</th>
+                        <th>Start</th>
+                        <th>Duration</th>
+                        <th>Max</th>
+                        <th></th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {slots.map((slot, idx) => (
+                        <tr
+                          key={slot.slotID}
+                          style={
+                            selectedSlot &&
+                              selectedSlot.slotID === slot.slotID
+                              ? { backgroundColor: "#e3f2fd" }
+                              : undefined
+                          }
+                        >
+                          <td>{idx + 1}</td>
+                          <td>{slot.slotID}</td>
+                          <td>{formatShortDate(slot.start)}</td>
+                          <td>{slot.slotDuration}</td>
+                          <td>{slot.maxMembers}</td>
+                          <td>
+                            <button
+                              style={smallButtonStyle}
+                              onClick={() => loadMembersForSlot(slot)}
+                            >
+                              Students
+                            </button>
+                            {!gradingMode && (
+                              <>
+                                <button
+                                  style={smallButtonStyle}
+                                  onClick={() => startEditSlot(slot)}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  style={smallButtonStyle}
+                                  onClick={() => handleDeleteSlot(slot)}
+                                >
+                                  Delete
+                                </button>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
               )}
 
-              {editSlot.slotID && (
+              {editSlot.slotID && !gradingMode && (
                 <>
                   <h3 style={{ marginTop: "10px" }}>
                     Modify Slot #{editSlot.slotID}
@@ -739,7 +1051,10 @@ async function loadMyCourses() {
                         type="datetime-local"
                         value={editSlot.start}
                         onChange={(e) =>
-                          setEditSlot({ ...editSlot, start: e.target.value })
+                          setEditSlot({
+                            ...editSlot,
+                            start: e.target.value,
+                          })
                         }
                         required
                       />
@@ -786,13 +1101,39 @@ async function loadMyCourses() {
 
         {/* -------- COLUMN 3: STUDENTS & GRADING -------- */}
         <section style={sectionStyle}>
-          <h2>Students in Slot</h2>
+          <h2>{gradingMode ? "Grading View" : "Students in Slot"}</h2>
+          {selectedSheet && gradingMode && (
+            <p style={{ fontSize: "13px", marginBottom: "8px" }}>
+              Assignment: <b>{selectedSheet.assignmentName}</b> (sheet{" "}
+              {selectedSheet.signupSheetID})
+            </p>
+          )}
           {selectedSlot ? (
             <>
               <p>
                 Slot <b>{selectedSlot.slotID}</b> starting at{" "}
                 {formatDateTime(selectedSlot.start)}
               </p>
+
+              {gradingMode && (
+                <div style={{ marginBottom: "10px" }}>
+                  <button
+                    style={{ ...smallButtonStyle, marginRight: 6 }}
+                    type="button"
+                    onClick={() => goToAdjacentSlot(-1)}
+                  >
+                    ⬅ Previous Slot
+                  </button>
+                  <button
+                    style={smallButtonStyle}
+                    type="button"
+                    onClick={() => goToAdjacentSlot(1)}
+                  >
+                    Next Slot ➜
+                  </button>
+                </div>
+              )}
+
               {loadingMembers ? (
                 <p>Loading…</p>
               ) : slotMembers.length === 0 ? (
@@ -807,26 +1148,68 @@ async function loadMyCourses() {
                     <tr>
                       <th>Student</th>
                       <th>MemberID</th>
+                      {gradingMode && <th>Mark</th>}
                       <th></th>
                     </tr>
                   </thead>
                   <tbody>
-                    {slotMembers.map((m) => (
-                      <tr key={m.memberID}>
-                        <td>
-                          {m.firstName} {m.lastName}
-                        </td>
-                        <td>{m.memberID}</td>
-                        <td>
-                          <button
-                            style={smallButtonStyle}
-                            onClick={() => gradeStudent(m)}
-                          >
-                            Grade
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {slotMembers.map((m) => {
+                      const g = gradesByMember[String(m.memberID)];
+                      return (
+                        <tr key={m.memberID}>
+                          <td>
+                            {m.firstName} {m.lastName}
+                          </td>
+                          <td>{m.memberID}</td>
+                          {gradingMode && (
+                            <td>
+                              {g ? (
+                                <>
+                                  <b>{g.grade}</b>
+                                  {g.baseMark != null && (
+                                    <span style={{ fontSize: "11px" }}>
+                                      {" "}
+                                      (base {g.baseMark}, +{g.bonus || 0},{" "}
+                                      -{g.penalty || 0})
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <span style={{ fontSize: "11px" }}>
+                                  (no mark)
+                                </span>
+                              )}
+                            </td>
+                          )}
+                          <td>
+                            {gradingMode ? (
+                              <>
+                                <button
+                                  style={smallButtonStyle}
+                                  type="button"
+                                  onClick={() => openGradeModal(m)}
+                                >
+                                  {gradesByMember[String(m.memberID)]
+                                    ? "Edit Grade"
+                                    : "Grade"}
+                                </button>
+                                <button
+                                  style={smallButtonStyle}
+                                  type="button"
+                                  onClick={() => openAuditModal(m)}
+                                >
+                                  Audit
+                                </button>
+                              </>
+                            ) : (
+                              <span style={{ fontSize: "12px" }}>
+                                Enable grading mode to mark students.
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
@@ -834,7 +1217,7 @@ async function loadMyCourses() {
           ) : (
             <p>
               Select a slot in the middle column to see the enrolled students
-              and grade them.
+              {gradingMode && " and grade them using the full marks UI."}
             </p>
           )}
         </section>
@@ -850,6 +1233,291 @@ async function loadMyCourses() {
           setActiveCourse={setActiveCourse}
         />
       </div>
+
+      {/* ============ GRADE MODAL ============ */}
+      {gradeModal.open && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(0,0,0,0.4)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1000,
+          }}
+        >
+          <div
+            style={{
+              background: "white",
+              padding: 20,
+              borderRadius: 8,
+              width: 420,
+              maxHeight: "80vh",
+              overflowY: "auto",
+            }}
+          >
+            <h3>
+              Grade{" "}
+              {gradeModal.member &&
+                `${gradeModal.member.firstName} ${gradeModal.member.lastName}`}{" "}
+              for {selectedSheet?.assignmentName}
+            </h3>
+            {gradeModal.existingGrade && (
+              <p style={{ fontSize: "12px", marginBottom: 8 }}>
+                Existing final mark:{" "}
+                <b>{gradeModal.existingGrade.grade}</b> (last updated{" "}
+                {formatDateTime(gradeModal.existingGrade.lastUpdatedAt)} by{" "}
+                {getMemberNameById(
+                  gradeModal.existingGrade.lastUpdatedBy || ""
+                )}
+                )
+              </p>
+            )}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: 8,
+                marginBottom: 8,
+              }}
+            >
+              <label style={{ fontSize: "13px" }}>
+                Base Mark:
+                <input
+                  type="number"
+                  value={gradeModal.baseMark}
+                  onChange={(e) =>
+                    setGradeModal((g) => ({
+                      ...g,
+                      baseMark: e.target.value,
+                    }))
+                  }
+                  style={{ width: "100%" }}
+                />
+              </label>
+              <label style={{ fontSize: "13px" }}>
+                Bonus:
+                <input
+                  type="number"
+                  value={gradeModal.bonus}
+                  onChange={(e) =>
+                    setGradeModal((g) => ({
+                      ...g,
+                      bonus: e.target.value,
+                    }))
+                  }
+                  style={{ width: "100%" }}
+                />
+              </label>
+              <label style={{ fontSize: "13px" }}>
+                Penalty:
+                <input
+                  type="number"
+                  value={gradeModal.penalty}
+                  onChange={(e) =>
+                    setGradeModal((g) => ({
+                      ...g,
+                      penalty: e.target.value,
+                    }))
+                  }
+                  style={{ width: "100%" }}
+                />
+              </label>
+              <label style={{ fontSize: "13px" }}>
+                Final Mark:
+                <input
+                  type="number"
+                  value={gradeModal.finalMark}
+                  onChange={(e) =>
+                    setGradeModal((g) => ({
+                      ...g,
+                      finalMark: e.target.value,
+                    }))
+                  }
+                  style={{ width: "100%" }}
+                />
+              </label>
+            </div>
+
+            {/* COMMENT HISTORY */}
+            {gradeModal.existingGrade &&
+              gradeModal.existingGrade.comments &&
+              gradeModal.existingGrade.comments.length > 0 && (
+                <div
+                  style={{
+                    marginBottom: 10,
+                    padding: 8,
+                    backgroundColor: "#f0f0f0",
+                    borderRadius: 4,
+                    fontSize: "12px",
+                  }}
+                >
+                  <strong>Previous Comments:</strong>
+                  <ul style={{ paddingLeft: 20, margin: "4px 0" }}>
+                    {gradeModal.existingGrade.comments.map((c, i) => (
+                      <li key={i}>
+                        "{c.text}" —{" "}
+                        <span style={{ color: "#555" }}>
+                          {getMemberNameById(c.by)} at {formatDateTime(c.at)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+            <label style={{ fontSize: "13px", display: "block" }}>
+              New Comment{" "}
+              {gradeModal.existingGrade
+                ? "(required to save changes)"
+                : "(optional)"}
+              :
+              <textarea
+                rows={3}
+                style={{ width: "100%", marginTop: 4 }}
+                value={gradeModal.comment}
+                onChange={(e) =>
+                  setGradeModal((g) => ({ ...g, comment: e.target.value }))
+                }
+              />
+            </label>
+
+            {gradeModal.existingGrade &&
+              Array.isArray(gradeModal.existingGrade.comments) &&
+              gradeModal.existingGrade.comments.length > 0 && (
+                <div
+                  style={{
+                    marginTop: 10,
+                    padding: 8,
+                    backgroundColor: "#f1f1f1",
+                    borderRadius: 4,
+                    fontSize: "12px",
+                  }}
+                >
+                  <b>Previous comments (audit):</b>
+                  <ul style={{ paddingLeft: 18, marginTop: 4 }}>
+                    {gradeModal.existingGrade.comments.map((c, idx) => (
+                      <li key={idx}>
+                        [{formatDateTime(c.ts)}]{" "}
+                        <b>{getMemberNameById(c.by || "")}:</b>{" "}
+                        {c.text}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+            <div
+              style={{
+                marginTop: 12,
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: 8,
+              }}
+            >
+              <button
+                type="button"
+                style={smallButtonStyle}
+                onClick={closeGradeModal}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                style={smallButtonStyle}
+                onClick={saveGradeFromModal}
+              >
+                Save Grade
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============ AUDIT MODAL ============ */}
+      {auditModal.open && auditModal.grade && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(0,0,0,0.4)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1000,
+          }}
+        >
+          <div
+            style={{
+              background: "white",
+              padding: 20,
+              borderRadius: 8,
+              width: 420,
+              maxHeight: "80vh",
+              overflowY: "auto",
+            }}
+          >
+            <h3>
+              Audit for{" "}
+              {auditModal.member &&
+                `${auditModal.member.firstName} ${auditModal.member.lastName}`}{" "}
+              — {selectedSheet?.assignmentName}
+            </h3>
+            <p style={{ fontSize: "13px" }}>
+              Current final mark: <b>{auditModal.grade.grade}</b>
+            </p>
+            <p style={{ fontSize: "13px" }}>
+              Last updated: {formatDateTime(auditModal.grade.lastUpdatedAt)} by{" "}
+              {getMemberNameById(auditModal.grade.lastUpdatedBy || "")}
+            </p>
+
+            {Array.isArray(auditModal.grade.comments) &&
+              auditModal.grade.comments.length > 0 ? (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: 8,
+                  backgroundColor: "#f1f1f1",
+                  borderRadius: 4,
+                  fontSize: "12px",
+                }}
+              >
+                <b>Comments timeline:</b>
+                <ul style={{ paddingLeft: 18, marginTop: 4 }}>
+                  {auditModal.grade.comments.map((c, idx) => (
+                    <li key={idx}>
+                      [{formatDateTime(c.ts)}]{" "}
+                      <b>{getMemberNameById(c.by || "")}:</b>{" "}
+                      {c.text}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p style={{ fontSize: "12px", marginTop: 10 }}>
+                No comments recorded yet.
+              </p>
+            )}
+
+            <div
+              style={{
+                marginTop: 12,
+                display: "flex",
+                justifyContent: "flex-end",
+              }}
+            >
+              <button
+                type="button"
+                style={smallButtonStyle}
+                onClick={closeAuditModal}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
