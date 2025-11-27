@@ -3,8 +3,13 @@ import api from "../api/http";
 
 const AuthContext = createContext();
 
+// ==================================================================
+// AUTH CONTEXT
+// ==================================================================
+// Manages the global authentication state of the application.
+// Handles login, logout, token storage, and user profile retrieval.
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null); 
+  const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -24,6 +29,7 @@ export function AuthProvider({ children }) {
       .finally(() => setLoading(false));
   }, []);
 
+  // Login function: authenticates with server, saves token, sets user
   async function login(username, password) {
     const res = await api.post("/login", { username, password });
     const { token, user } = res.data.data;

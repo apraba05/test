@@ -7,6 +7,13 @@ const cors = require('cors');
 
 const app = express();
 
+// ==================================================================
+// SERVER CONFIGURATION
+// ==================================================================
+// This server handles all API requests for the Lab 3 Course Management System.
+// It provides endpoints for authentication, course management, signup sheets,
+// slots, and grading. It uses JSON files for persistence.
+
 // -------------------- PATHS / FILE HELPERS --------------------
 const dataDir = path.join(__dirname, '..', 'server', 'data');
 const file = (name) => path.join(dataDir, name);
@@ -19,6 +26,15 @@ app.use(cors());
 app.use(express.static(path.join(__dirname, '..', 'client')));
 
 // -------------------- UTILS --------------------
+
+/**
+ * Checks if two time slots overlap.
+ * @param {string} startA - Start time of first slot (ISO string)
+ * @param {number} durAmin - Duration of first slot in minutes
+ * @param {string} startB - Start time of second slot (ISO string)
+ * @param {number} durBmin - Duration of second slot in minutes
+ * @returns {boolean} True if they overlap, false otherwise.
+ */
 function slotsOverlap(startA, durAmin, startB, durBmin) {
   const aStart = new Date(startA).getTime();
   const aEnd = aStart + durAmin * 60000;
@@ -171,6 +187,11 @@ function makeTokenPayload(member) {
   };
 }
 
+/**
+ * Generates a JWT token for a user.
+ * @param {object} member - The user object
+ * @returns {string} Signed JWT token
+ */
 function signToken(member) {
   const payload = makeTokenPayload(member);
   return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
@@ -195,6 +216,10 @@ function authRequired(req, res, next) {
   }
 }
 
+/**
+ * Middleware to enforce role-based access control.
+ * @param {...string} roles - List of allowed roles (e.g., 'admin', 'ta')
+ */
 function requireRole(...roles) {
   return (req, res, next) => {
     if (!req.member || !roles.includes(req.member.role)) {
@@ -211,22 +236,26 @@ function requireRole(...roles) {
 // ======================================================
 
 app.post('/api/login', async (req, res) => {
+  // 1. Validate input
   const { username, password } = req.body || {};
   if (!username || !password) {
     return badReq(res, 'username and password are required');
   }
 
   try {
+    // 2. Find user
     const user = await findMemberByUsername(username);
     if (!user || !user.passwordHash) {
       return badReq(res, 'Invalid username or password');
     }
 
+    // 3. Verify password
     const okPw = await bcrypt.compare(password, user.passwordHash);
     if (!okPw) {
       return badReq(res, 'Invalid username or password');
     }
 
+    // 4. Issue token
     const token = signToken(user);
     return ok(res, { token, user: makeTokenPayload(user) });
   } catch (err) {
@@ -290,6 +319,8 @@ app.get('/api/courses', async (req, res) => {
 });
 
 // create course
+// create course
+// Allows creating a new course. Unique by termCode + section.
 app.post('/api/courses', async (req, res) => {
   const { termCode, courseName, section } = req.body || {};
   const t = Number(termCode);
@@ -754,7 +785,6 @@ app.post('/api/signup-sheets', async (req, res) => {
   const sheets = await loadSheets();
 
   // REQUIREMENT: Prevent duplicate assignment names for the same course
-  // REQUIREMENT: Prevent duplicate assignment names for the same course
   const duplicate = sheets.find(
     (sheet) =>
       sheet.termCode === t &&
@@ -1121,6 +1151,7 @@ app.post('/api/signup', async (req, res) => {
     }
 
     // REQUIREMENT: 1-hour lookahead
+    // Students cannot sign up if the slot starts in less than 1 hour.
     const now = Date.now();
     const slotStart = new Date(slot.start).getTime();
     const oneHour = 60 * 60 * 1000;
@@ -1129,6 +1160,7 @@ app.post('/api/signup', async (req, res) => {
     }
 
     // REQUIREMENT: One signup per sheet
+    // Students can only sign up for one slot per assignment.
     const existingInSheet = signups.find(
       (su) =>
         String(su.memberID) === String(memberID) &&
@@ -1146,7 +1178,8 @@ app.post('/api/signup', async (req, res) => {
       return badReq(res, 'Slot is full');
     }
 
-    // 🔴 NEW: prevent overlapping slots for this member
+    // REQUIREMENT: Prevent overlapping slots for this member
+    // A student cannot sign up for two slots that overlap in time.
     const mySignups = signups.filter(
       (su) => String(su.memberID) === String(memberID)
     );

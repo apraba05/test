@@ -10,6 +10,11 @@ import api from "../../api/http";
  * - adds members via POST /courses/:termCode/:section/members
  * - removes members via POST /courses/:termCode/:section/members/delete
  */
+// ==================================================================
+// MEMBER MANAGER
+// ==================================================================
+// Allows admins to view and manage members (Students/TAs) specifically
+// within the context of a selected course.
 export default function MemberManager({ course }) {
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -78,7 +83,7 @@ export default function MemberManager({ course }) {
     } catch (err) {
       alert(
         "Failed to add member: " +
-          (err.response?.data?.error || err.message)
+        (err.response?.data?.error || err.message)
       );
     }
   }
@@ -96,7 +101,7 @@ export default function MemberManager({ course }) {
     } catch (err) {
       alert(
         "Failed to remove member: " +
-          (err.response?.data?.error || err.message)
+        (err.response?.data?.error || err.message)
       );
     }
   }
@@ -166,7 +171,7 @@ export default function MemberManager({ course }) {
     } catch (err) {
       alert(
         "CSV import failed: " +
-          (err.response?.data?.error || err.message)
+        (err.response?.data?.error || err.message)
       );
     }
   }

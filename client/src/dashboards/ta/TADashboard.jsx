@@ -56,6 +56,15 @@ function pickCurrentSlot(slots) {
   return enriched[enriched.length - 1];
 }
 
+// ==================================================================
+// TA DASHBOARD
+// ==================================================================
+// The main dashboard for Teaching Assistants.
+// Features:
+// 1. Course Selection: View and select courses where the user is a TA.
+// 2. Signup Sheets: Create and manage signup sheets for assignments.
+// 3. Slots: Define time slots for students to sign up.
+// 4. Grading: Enter and manage grades for students in specific slots.
 export default function TADashboard() {
   const { logout } = useAuth();
   const navigate = useNavigate();

@@ -1,2 +1,4 @@
 Generate concise, human-friendly alerts for web app user actions based on REST API responses.
 The goal is to keep alerts polite, clear, and emotionally positive — avoiding technical jargon while still conveying success, warnings, or errors.
+
+Add comments throughout all the files to ensure that all the code is descriptive for the lab.

@@ -2,6 +2,14 @@
 import { useEffect, useState } from "react";
 import api from "../../api/http.js";
 
+// ==================================================================
+// COURSE MANAGER
+// ==================================================================
+// A shared component used by both TAs and Admins to manage course details.
+// Handles:
+// - Creating/Editing/Deleting courses
+// - Adding students (single or bulk)
+// - Importing students via CSV
 export default function CourseManager({
   user,
   activeCourse,

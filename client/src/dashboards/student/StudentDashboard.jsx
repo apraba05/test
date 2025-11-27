@@ -5,6 +5,14 @@ import MySlots from "./MySlots";
 import { useAuth } from "../../auth/AuthContext";
 import { useNavigate } from "react-router-dom";
 
+// ==================================================================
+// STUDENT DASHBOARD
+// ==================================================================
+// The main dashboard for Students.
+// Features:
+// 1. Signup Sheets: View available sheets and sign up for slots.
+// 2. My Slots: View currently booked slots.
+// 3. My Grades: View grades and feedback for completed assignments.
 export default function StudentDashboard() {
   const { logout } = useAuth();
   const navigate = useNavigate();

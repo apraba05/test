@@ -2,6 +2,12 @@ import { useState } from "react";
 import api from "../../api/http";
 import MemberManager from "./MemberManager";
 
+// ==================================================================
+// COURSES PANEL
+// ==================================================================
+// A sub-component for the Admin Dashboard to manage the list of courses.
+// Allows creating new courses and deleting existing ones.
+// It receives the course list and refresh callback from the parent to ensure synchronization.
 export default function CoursesPanel({ courses = [], onRefresh }) {
   const [newCourse, setNewCourse] = useState({
     termCode: "",

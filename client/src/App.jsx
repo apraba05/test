@@ -6,6 +6,11 @@ import LandingPage from "./pages/LandingPage";
 import { AuthProvider } from "./auth/AuthContext";
 import ProtectedRoute from "./auth/ProtectedRoute";
 
+// ==================================================================
+// MAIN APP COMPONENT
+// ==================================================================
+// Sets up the React Router and wraps the application in the AuthProvider.
+// Defines the main routes: Landing, Login, and Protected Dashboard.
 export default function App() {
   return (
     <AuthProvider>

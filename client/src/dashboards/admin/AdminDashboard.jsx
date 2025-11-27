@@ -5,6 +5,14 @@ import { useAuth } from "../../auth/AuthContext";
 import { useNavigate } from "react-router-dom";
 import CourseManager from "../ta/CourseManager";
 
+// ==================================================================
+// ADMIN DASHBOARD
+// ==================================================================
+// The main dashboard for administrators.
+// Features:
+// 1. User Management: Create, delete, and reset passwords for users.
+// 2. Course Management: Create and delete courses (via CoursesPanel).
+// 3. "Act As TA": Manage course details (signup sheets, slots) as if they were a TA.
 export default function AdminDashboard() {
   const { logout } = useAuth();
   const navigate = useNavigate();
