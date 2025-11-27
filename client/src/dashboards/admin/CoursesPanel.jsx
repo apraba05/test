@@ -1,11 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import api from "../../api/http";
 import MemberManager from "./MemberManager";
 
-export default function CoursesPanel() {
-  const [courses, setCourses] = useState([]);
-  const [loading, setLoading] = useState(true);
-
+export default function CoursesPanel({ courses = [], onRefresh }) {
   const [newCourse, setNewCourse] = useState({
     termCode: "",
     section: "",
@@ -13,26 +10,6 @@ export default function CoursesPanel() {
   });
 
   const [selectedCourse, setSelectedCourse] = useState(null);
-
-  // ---------------- Load courses ----------------
-  async function loadCourses() {
-    setLoading(true);
-    try {
-      const res = await api.get("/courses");
-      // backend uses ok(res, courses) → { ok:true, data:[...] }
-      const data = res.data.data || res.data;
-      setCourses(Array.isArray(data) ? data : []);
-    } catch (err) {
-      console.error("Error loading courses:", err);
-      setCourses([]);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    loadCourses();
-  }, []);
 
   // ---------------- Create course ----------------
   async function handleCreateCourse(e) {
@@ -47,11 +24,11 @@ export default function CoursesPanel() {
       });
       alert("Course created.");
       setNewCourse({ termCode: "", section: "", courseName: "" });
-      await loadCourses();
+      if (onRefresh) await onRefresh();
     } catch (err) {
       alert(
         "Error creating course: " +
-          (err.response?.data?.error || err.message)
+        (err.response?.data?.error || err.message)
       );
     }
   }
@@ -69,11 +46,11 @@ export default function CoursesPanel() {
       ) {
         setSelectedCourse(null);
       }
-      await loadCourses();
+      if (onRefresh) await onRefresh();
     } catch (err) {
       alert(
         "Error deleting course: " +
-          (err.response?.data?.error || err.message)
+        (err.response?.data?.error || err.message)
       );
     }
   }
@@ -128,9 +105,7 @@ export default function CoursesPanel() {
 
       {/* List of courses */}
       <h3>Existing Courses</h3>
-      {loading ? (
-        <p>Loading…</p>
-      ) : courses.length === 0 ? (
+      {courses.length === 0 ? (
         <p>No courses defined.</p>
       ) : (
         <table border="1" cellPadding="6" style={{ width: "100%" }}>
@@ -149,8 +124,8 @@ export default function CoursesPanel() {
                 style={{
                   backgroundColor:
                     selectedCourse &&
-                    selectedCourse.termCode === c.termCode &&
-                    selectedCourse.section === c.section
+                      selectedCourse.termCode === c.termCode &&
+                      selectedCourse.section === c.section
                       ? "#eef"
                       : "white",
                 }}

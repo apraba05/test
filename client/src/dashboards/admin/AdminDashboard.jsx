@@ -227,7 +227,7 @@ export default function AdminDashboard() {
       </table>
 
       <hr style={{ margin: "20px 0" }} />
-      <CoursesPanel />
+      <CoursesPanel courses={adminCourses} onRefresh={loadCourses} />
     </div>
   );
 }
