@@ -322,143 +322,158 @@ app.get('/api/courses', async (req, res) => {
 // create course
 // Allows creating a new course. Unique by termCode + section.
 app.post('/api/courses', async (req, res) => {
-  const { termCode, courseName, section } = req.body || {};
-  const t = Number(termCode);
-  const s = Number(section);
+  try {
+    const { termCode, courseName, section } = req.body || {};
+    const t = Number(termCode);
+    const s = Number(section);
 
-  if (!inRange(t, 1, 999999) || !inRange(s, 1, 999)) {
-    return badReq(res, 'Invalid term code or section');
-  }
-  if (!lenLe(courseName || '', 100)) {
-    return badReq(res, 'Course Name is too long');
-  }
+    if (!inRange(t, 1, 999999) || !inRange(s, 1, 999)) {
+      return badReq(res, 'Invalid term code or section');
+    }
+    if (!lenLe(courseName || '', 100)) {
+      return badReq(res, 'Course Name is too long');
+    }
 
-  const courses = (await read('courses.json')) || [];
-  if (courses.some((c) => c.termCode === t && c.section === s)) {
-    return badReq(res, 'Course already exists');
-  }
+    const courses = (await read('courses.json')) || [];
+    if (courses.some((c) => c.termCode === t && c.section === s)) {
+      return badReq(res, 'Course already exists');
+    }
 
-  courses.push({ termCode: t, section: s, courseName });
-  await write('courses.json', courses);
-  return ok(res, { created: 1 });
+    courses.push({ termCode: t, section: s, courseName });
+    await write('courses.json', courses);
+    return ok(res, { created: 1 });
+  } catch (err) {
+    console.error('Create course error:', err);
+    return res.status(500).json({ ok: false, error: 'Internal server error' });
+  }
 });
 
 // Update course (PATCH)
 // Handles renaming and moving (changing term/section)
 app.patch('/api/courses/:termCode/:section', async (req, res) => {
-  const termCode = Number(req.params.termCode);
-  const section = Number(req.params.section);
+  try {
+    const termCode = Number(req.params.termCode);
+    const section = Number(req.params.section);
 
-  const { courseName, newTermCode, newSection } = req.body || {};
+    const { courseName, newTermCode, newSection } = req.body || {};
 
-  let courses = await read('courses.json');
-  const idx = courses.findIndex(
-    (c) => c.termCode === termCode && c.section === section
-  );
-  if (idx === -1) return badReq(res, 'Course not found');
-
-  const course = courses[idx];
-  let changed = false;
-
-  // 1. Rename
-  if (courseName && courseName !== course.courseName) {
-    if (!lenLe(courseName, 100)) return badReq(res, 'Course Name too long');
-    course.courseName = courseName;
-    changed = true;
-  }
-
-  // 2. Move (Change Term/Section)
-  if (
-    (newTermCode && Number(newTermCode) !== termCode) ||
-    (newSection && Number(newSection) !== section)
-  ) {
-    const nextTerm = newTermCode ? Number(newTermCode) : termCode;
-    const nextSection = newSection ? Number(newSection) : section;
-
-    if (!inRange(nextTerm, 1, 999999) || !inRange(nextSection, 1, 999)) {
-      return badReq(res, 'Invalid new term code or section');
-    }
-
-    // Check if target already exists
-    if (
-      courses.some(
-        (c) => c.termCode === nextTerm && c.section === nextSection
-      )
-    ) {
-      return badReq(res, 'Target course (term/section) already exists');
-    }
-
-    // Check for signup sheets (BLOCKER)
-    const sheets = await loadSheets();
-    const hasSheets = sheets.some(
-      (s) => s.termCode === termCode && s.section === section
+    let courses = await read('courses.json');
+    const idx = courses.findIndex(
+      (c) => c.termCode === termCode && c.section === section
     );
-    if (hasSheets) {
-      return badReq(
-        res,
-        'Cannot change term/section: course has signup sheets. Delete them first or only rename the course.'
-      );
+    if (idx === -1) return badReq(res, 'Course not found');
+
+    const course = courses[idx];
+    let changed = false;
+
+    // 1. Rename
+    if (courseName && courseName !== course.courseName) {
+      if (!lenLe(courseName, 100)) return badReq(res, 'Course Name too long');
+      course.courseName = courseName;
+      changed = true;
     }
 
-    // Update Course
-    course.termCode = nextTerm;
-    course.section = nextSection;
-    changed = true;
+    // 2. Move (Change Term/Section)
+    if (
+      (newTermCode && Number(newTermCode) !== termCode) ||
+      (newSection && Number(newSection) !== section)
+    ) {
+      const nextTerm = newTermCode ? Number(newTermCode) : termCode;
+      const nextSection = newSection ? Number(newSection) : section;
 
-    // CASCADE UPDATE: Members
-    const members = await loadMembers();
-    let membersChanged = false;
-    members.forEach((m) => {
-      if (m.termCode === termCode && m.section === section) {
-        m.termCode = nextTerm;
-        m.section = nextSection;
-        membersChanged = true;
+      if (!inRange(nextTerm, 1, 999999) || !inRange(nextSection, 1, 999)) {
+        return badReq(res, 'Invalid new term code or section');
       }
-    });
-    if (membersChanged) await saveMembers(members);
 
-    // CASCADE UPDATE: TA Courses
-    const taCourses = await loadTaCourses();
-    let taChanged = false;
-    taCourses.forEach((tc) => {
-      if (tc.termCode === termCode && tc.section === section) {
-        tc.termCode = nextTerm;
-        tc.section = nextSection;
-        taChanged = true;
+      // Check if target already exists
+      if (
+        courses.some(
+          (c) => c.termCode === nextTerm && c.section === nextSection
+        )
+      ) {
+        return badReq(res, 'Target course (term/section) already exists');
       }
-    });
-    if (taChanged) await saveTaCourses(taCourses);
-  }
 
-  if (changed) {
-    courses[idx] = course;
-    await write('courses.json', courses);
-  }
+      // Check for signup sheets (BLOCKER)
+      const sheets = await loadSheets();
+      const hasSheets = sheets.some(
+        (s) => s.termCode === termCode && s.section === section
+      );
+      if (hasSheets) {
+        return badReq(
+          res,
+          'Cannot change term/section: course has signup sheets. Delete them first or only rename the course.'
+        );
+      }
 
-  return ok(res, course);
+      // Update Course
+      course.termCode = nextTerm;
+      course.section = nextSection;
+      changed = true;
+
+      // CASCADE UPDATE: Members
+      const members = await loadMembers();
+      let membersChanged = false;
+      members.forEach((m) => {
+        if (m.termCode === termCode && m.section === section) {
+          m.termCode = nextTerm;
+          m.section = nextSection;
+          membersChanged = true;
+        }
+      });
+      if (membersChanged) await saveMembers(members);
+
+      // CASCADE UPDATE: TA Courses
+      const taCourses = await loadTaCourses();
+      let taChanged = false;
+      taCourses.forEach((tc) => {
+        if (tc.termCode === termCode && tc.section === section) {
+          tc.termCode = nextTerm;
+          tc.section = nextSection;
+          taChanged = true;
+        }
+      });
+      if (taChanged) await saveTaCourses(taCourses);
+    }
+
+    if (changed) {
+      courses[idx] = course;
+      await write('courses.json', courses);
+    }
+
+    return ok(res, course);
+  } catch (err) {
+    console.error('Update course error:', err);
+    return res.status(500).json({ ok: false, error: 'Internal server error' });
+  }
 });
 
 // delete course
 // REQUIREMENT: If any signup sheet exists for this course, delete must fail.
 app.delete('/api/courses/:termCode/:section', async (req, res) => {
-  const termCode = Number(req.params.termCode);
-  const section = Number(req.params.section);
+  try {
+    const termCode = Number(req.params.termCode);
+    const section = Number(req.params.section);
 
-  const sheets = await loadSheets();
-  const hasSheets = sheets.some(
-    (s) => s.termCode === termCode && s.section === section
-  );
-  if (hasSheets) {
-    return badReq(res, 'Cannot delete course: it has signup sheets');
+    const sheets = await loadSheets();
+    const hasSheets = sheets.some(
+      (s) => s.termCode === termCode && s.section === section
+    );
+    if (hasSheets) {
+      return badReq(res, 'Cannot delete course: it has signup sheets');
+    }
+
+    let courses = (await read('courses.json')) || [];
+    const before = courses.length;
+    courses = courses.filter(
+      (c) => !(c.termCode === termCode && c.section === section)
+    );
+    await write('courses.json', courses);
+    return ok(res, { deleted: before - courses.length });
+  } catch (err) {
+    console.error('Delete course error:', err);
+    return res.status(500).json({ ok: false, error: 'Internal server error' });
   }
-
-  let courses = (await read('courses.json')) || [];
-  const before = courses.length;
-  courses = courses.filter(
-    (c) => !(c.termCode === termCode && c.section === section)
-  );
-  await write('courses.json', courses);
-  return ok(res, { deleted: before - courses.length });
 });
 
 // get members for a course (used by Admin + TA panels)

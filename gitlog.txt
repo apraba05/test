@@ -1,3 +1,177 @@
+commit 2d708eba4700264436415b7c8f63899e3011e38b
+Author: aprapaha <apraba05@gmail.com>
+Date:   Thu Nov 27 17:13:05 2025 -0500
+
+    feat: implemented with comments
+
+commit 8b73768a4aadc5b4391711938f8e8a953ffa430d
+Author: aprapaha <apraba05@gmail.com>
+Date:   Thu Nov 27 17:08:36 2025 -0500
+
+    feat: ui updates to implement functionalities
+
+commit 4b9299a08a25d9106cafbaf03a8bbaa50b29c024
+Author: aprapaha <apraba05@gmail.com>
+Date:   Thu Nov 27 04:13:49 2025 -0500
+
+    fix: issues with bugs and implemented features for lab
+
+commit dc8dedb863269dd10ec50426dad57cd146f60064
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Nov 26 02:44:25 2025 -0500
+
+    fix: fixed csv implementation catering to lab
+
+commit e344c39386cc1bc909051582005b88ba97e9757c
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Nov 26 02:42:09 2025 -0500
+
+    feat: fixed bugs and implemented all ta dashboard implementations
+
+commit ea42caccea88e1521159bf232beff1d2c3c3d38c
+Author: aprapaha <apraba05@gmail.com>
+Date:   Tue Nov 25 17:06:25 2025 -0500
+
+    fix: bugs with api formatting to implement ui live updating
+
+commit 301e7b6fa29a174841aa6ce9d1db71cfcf6fce71
+Author: aprapaha <apraba05@gmail.com>
+Date:   Mon Nov 24 03:45:10 2025 -0500
+
+    feat: updated ta dashboard to implement robust features
+
+commit 43b4a5d74dace0b0bd528bd2fc7ae8b9eeff92a3
+Author: aprapaha <apraba05@gmail.com>
+Date:   Mon Nov 24 03:44:40 2025 -0500
+
+    feat: updated apis with formatted structuring and removed unnecessary apis
+
+commit 563c554e37c378d9ac8f8ac7fac5a01d3947b3d6
+Author: aprapaha <apraba05@gmail.com>
+Date:   Mon Nov 24 01:25:00 2025 -0500
+
+    feat: member manager file to manage members in course
+
+commit fddc07ce7ad5223a5751f536882c833e8f0cb716
+Author: aprapaha <apraba05@gmail.com>
+Date:   Mon Nov 24 01:24:15 2025 -0500
+
+    feat: courses panel with required features integrated from lab3
+
+commit 7c8f4ce6c2ec6917a60cd29dc3b767232249446d
+Author: aprapaha <apraba05@gmail.com>
+Date:   Mon Nov 24 01:23:57 2025 -0500
+
+    fix: bugs with slots not popping up
+
+commit 2d0a82eecbab6b784fba88de473d8cf5111a034c
+Author: aprapaha <apraba05@gmail.com>
+Date:   Mon Nov 24 01:22:42 2025 -0500
+
+    feat: updated grades to display with existing api endpoint with a more user friendly code
+
+commit f3f35fe8c4e3ec10def774304ed121f3e7a48aee
+Author: aprapaha <apraba05@gmail.com>
+Date:   Mon Nov 24 01:21:52 2025 -0500
+
+    feat: updated api endpoints to integrate new lab4 features
+
+commit b0e1e9528e1acfede75ee1be7b836bd2b7fe0949
+Author: aprapaha <apraba05@gmail.com>
+Date:   Thu Nov 20 18:42:22 2025 -0500
+
+    fix: bugs with admin dashboard with csv integration
+
+commit d47b962559d62d6f80701a59a07c811d44fd4a12
+Author: aprapaha <apraba05@gmail.com>
+Date:   Thu Nov 20 18:41:31 2025 -0500
+
+    feat: server implementation and dashboard integrations with api
+
+commit 49d6a4dfafdb8bc9b5f776125c4484e6bbe95ec7
+Author: aprapaha <apraba05@gmail.com>
+Date:   Thu Nov 20 17:52:59 2025 -0500
+
+    feat: implemented structure for grades.json to get grades and info
+
+commit 2e78aeeaa49821bfb85f3be4b7c577544ec6d478
+Author: aprapaha <apraba05@gmail.com>
+Date:   Thu Nov 20 17:52:09 2025 -0500
+
+    fix: slots functionality to connect and allow to cancel 2-hour rule endpoint
+
+commit 7628fdd3191c824cdad910a09fcbf9788fd16785
+Author: aprapaha <apraba05@gmail.com>
+Date:   Thu Nov 20 17:49:33 2025 -0500
+
+    feat: updated sheetslist.jsx file to fix functionalities for robust uses
+
+commit 0a86454fb9e409204ab4cbe77880ffccd64e45e3
+Author: aprapaha <apraba05@gmail.com>
+Date:   Thu Nov 20 17:47:47 2025 -0500
+
+    feat: implementing new apis for login functionalities while adding testing features for hash salt password
+
+commit d4639929639fbc8ea5b5d473fc699daa6c3d2277
+Author: aprapaha <apraba05@gmail.com>
+Date:   Thu Nov 20 00:10:41 2025 -0500
+
+    fix: dashboard bugs and mechanics while implemening student dashboard
+
+commit ffd96de418cc2158ad1f6d2f6872eafc92e1834b
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Nov 19 23:36:16 2025 -0500
+
+    fix: implemented clean file structure for storing code
+
+commit b92d3751550cc770dc346c818078dc4249f3f29e
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Nov 19 23:34:49 2025 -0500
+
+    feat: implemented jsx basic functionalities to run testing
+
+commit cce15ca829bcf6dd05d16fbe0f4c5eddf1efcc62
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Nov 19 23:22:56 2025 -0500
+
+    feat: dashboard router to implement role selection
+
+commit 945926d184131ebfae678eb4af6ffa8cf9dd6074
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Nov 19 23:18:40 2025 -0500
+
+    feat: login page jsx implementation
+
+commit 876bab3e51ba321811bcbd88de23df9c8b8575b8
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Nov 19 23:17:54 2025 -0500
+
+    feat: implemented file structure with integration to authentication and JWT framework
+
+commit db33031315db285bc287da8f86f6fc75ef92465f
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Nov 19 23:14:38 2025 -0500
+
+    fix: restructured file system to implement frontend frameworks
+
+commit ed3bc378fc090d947adba749323260a5c1c29e6d
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Nov 19 19:04:40 2025 -0500
+
+    feat: fixed remainder of the functionalities
+
+commit 07880caa472b411ea1a1093a219f8ed34d82c420
+Author: aprapaha <apraba05@gmail.com>
+Date:   Wed Nov 19 18:53:46 2025 -0500
+
+    fix: ui revisions to fix some bugs
+
+commit a0330b88813128df80d02f48c993dd018b5e89f4
+Author: aprapaha <apraba05@gmail.com>
+Date:   Sun Oct 26 23:48:14 2025 -0400
+
+    feat: input sanitization to cater to rubric
+
 commit 6d0e570d59dfe78078c15270da210d876351d2a2
 Author: aprapaha <apraba05@gmail.com>
 Date:   Sun Oct 26 23:25:05 2025 -0400

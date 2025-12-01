@@ -7,7 +7,7 @@ import axios from "axios";
 // token to the headers if it exists in local storage.
 
 const api = axios.create({
-  baseURL: "http://localhost:3000/api",
+  baseURL: "/api",
 });
 
 // Automatically attach JWT
